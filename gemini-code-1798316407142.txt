@@ -1,0 +1,236 @@
+//@version=6
+indicator("Gold Patterns Stats & Reaction (4H & 15m)", overlay=true, max_labels_count=500, max_lines_count=100)
+
+// ==========================================
+// НАСТРОЙКИ
+// ==========================================
+grpSet       = "Общие настройки"
+tf1          = input.timeframe("240", "Таймфрейм 1 (4ч)", group=grpSet)
+tf2          = input.timeframe("15",  "Таймфрейм 2 (15м)", group=grpSet)
+reactionBars = input.int(5, "Свечей для замера реакции рынка", minval=1, maxval=50, group=grpSet)
+showLabels   = input.bool(true, "Показывать метки паттернов на графике", group=grpSet)
+labelSizeStr = input.string("small", "Размер шрифта меток", options=["tiny", "small", "normal", "large", "huge"], group=grpSet)
+showTable    = input.bool(true, "Показывать таблицу статистики", group=grpSet)
+tableSizeStr = input.string("normal", "Размер шрифта таблицы", options=["tiny", "small", "normal", "large", "huge"], group=grpSet)
+tablePosStr  = input.string("top_right", "Позиция таблицы", options=["top_right", "bottom_right", "top_left", "bottom_left"], group=grpSet)
+
+grpPat   = "Фильтры паттернов"
+pinRatio = input.float(2.0, "Мин. отношение тени к телу (Пин-бар / Молот)", minval=1.2, step=0.1, group=grpPat)
+dojiPct  = input.float(0.12, "Макс. тело Доджи (% от диапазона свечи)", minval=0.05, maxval=0.35, step=0.01, group=grpPat)
+vAtrMult = input.float(1.4, "Мин. размер V-разворота (в ATR)", minval=0.8, step=0.1, group=grpPat)
+
+f_font_size(string s) =>
+    switch s
+        "tiny"   => size.tiny
+        "small"  => size.small
+        "normal" => size.normal
+        "large"  => size.large
+        "huge"   => size.huge
+        => size.normal
+
+lblSize = f_font_size(labelSizeStr)
+tblSize = f_font_size(tableSizeStr)
+
+// ==========================================
+// СТРУКТУРЫ
+// ==========================================
+type PendingSignal
+    float entryPrice
+    int   dir      // 1 = bull, -1 = bear, 0 = neutral/breakout
+    int   barIdx
+    int   patId
+
+var string[] patNames = array.from(
+    "Bull Engulfing",
+    "Bear Engulfing",
+    "Hammer (Pin Bull)",
+    "Shooting Star (Pin Bear)",
+    "Doji (Neutral)",
+    "Inside Bar (Break)",
+    "Morn/Eve Star",
+    "V-Reversal"
+)
+
+// ==========================================
+// РАСЧЁТ В КОНТЕКСТЕ ТФ
+// ==========================================
+f_calc_stats() =>
+    atrVal = ta.atr(14)
+    body   = math.abs(close - open)
+    rng    = math.max(high - low, syminfo.mintick)
+    upWick = high - math.max(open, close)
+    dnWick = math.min(open, close) - low
+
+    prevBody = math.abs(close[1] - open[1])
+    prevBull = close[1] > open[1]
+    prevBear = close[1] < open[1]
+    isBull   = close > open
+    isBear   = close < open
+
+    pBullEng  = prevBear and isBull and close >= open[1] and open <= close[1] and body > prevBody * 1.05
+    pBearEng  = prevBull and isBear and close <= open[1] and open >= close[1] and body > prevBody * 1.05
+    pHammer   = not na(atrVal) and dnWick >= body * pinRatio and upWick <= body * 0.6 and rng > atrVal * 0.5
+    pShoot    = not na(atrVal) and upWick >= body * pinRatio and dnWick <= body * 0.6 and rng > atrVal * 0.5
+    pDoji     = not na(atrVal) and (body / rng) <= dojiPct and rng > atrVal * 0.35
+    pInside   = high < high[1] and low > low[1]
+    pMornStar = close[2] < open[2] and math.abs(close[1] - open[1]) < rng[1] * 0.35 and isBull and close > (open[2] + close[2]) * 0.5
+    pEveStar  = close[2] > open[2] and math.abs(close[1] - open[1]) < rng[1] * 0.35 and isBear and close < (open[2] + close[2]) * 0.5
+    pVBull    = not na(atrVal) and dnWick > rng * 0.55 and close > low + rng * 0.65 and rng >= atrVal * vAtrMult
+    pVBear    = not na(atrVal) and upWick > rng * 0.55 and close < high - rng * 0.65 and rng >= atrVal * vAtrMult
+
+    var int[]   tot  = array.new_int(8, 0)
+    var int[]   win  = array.new_int(8, 0)
+    var float[] sumM = array.new_float(8, 0.0)
+    var PendingSignal[] pend = array.new<PendingSignal>()
+
+    if array.size(pend) > 0
+        for i = array.size(pend) - 1 to 0
+            sig = array.get(pend, i)
+            if bar_index - sig.barIdx >= reactionBars and sig.entryPrice > 0.0
+                movePct = ((close - sig.entryPrice) / sig.entryPrice) * 100.0
+                dirMove = sig.dir == 1 ? movePct : -movePct
+                metric  = sig.dir == 0 ? math.abs(movePct) : dirMove
+                isWin   = sig.dir == 0 ? math.abs(movePct) >= 0.15 : dirMove > 0.0
+
+                idx = sig.patId
+                array.set(tot, idx, array.get(tot, idx) + 1)
+                if isWin
+                    array.set(win, idx, array.get(win, idx) + 1)
+                array.set(sumM, idx, array.get(sumM, idx) + metric)
+                array.remove(pend, i)
+
+    if barstate.isconfirmed
+        if pBullEng
+            array.push(pend, PendingSignal.new(close, 1, bar_index, 0))
+        if pBearEng
+            array.push(pend, PendingSignal.new(close, -1, bar_index, 1))
+        if pHammer
+            array.push(pend, PendingSignal.new(close, 1, bar_index, 2))
+        if pShoot
+            array.push(pend, PendingSignal.new(close, -1, bar_index, 3))
+        if pDoji
+            array.push(pend, PendingSignal.new(close, 0, bar_index, 4))
+        if pInside
+            array.push(pend, PendingSignal.new(close, 0, bar_index, 5))
+        if pMornStar
+            array.push(pend, PendingSignal.new(close, 1, bar_index, 6))
+        if pEveStar
+            array.push(pend, PendingSignal.new(close, -1, bar_index, 6))
+        if pVBull
+            array.push(pend, PendingSignal.new(close, 1, bar_index, 7))
+        if pVBear
+            array.push(pend, PendingSignal.new(close, -1, bar_index, 7))
+
+    sigCode = pBullEng ? 1 : pBearEng ? -1 : pHammer ? 2 : pShoot ? -2 : pMornStar ? 3 : pEveStar ? -3 : pVBull ? 4 : pVBear ? -4 : pDoji ? 5 : pInside ? 6 : 0
+
+    float[] out = array.new_float(25, 0.0)
+    array.set(out, 0, sigCode)
+    for k = 0 to 7
+        array.set(out, 1 + k * 3, float(array.get(tot, k)))
+        array.set(out, 2 + k * 3, float(array.get(win, k)))
+        array.set(out, 3 + k * 3, array.get(sumM, k))
+    out
+
+float[] st1 = request.security(syminfo.tickerid, tf1, f_calc_stats(), lookahead=barmerge.lookahead_off)
+float[] st2 = request.security(syminfo.tickerid, tf2, f_calc_stats(), lookahead=barmerge.lookahead_off)
+
+int s1 = not na(st1) and array.size(st1) == 25 ? int(array.get(st1, 0)) : 0
+int s2 = not na(st2) and array.size(st2) == 25 ? int(array.get(st2, 0)) : 0
+
+// ==========================================
+// МЕТКИ НА ГРАФИКЕ
+// ==========================================
+f_draw_label(int code, string tfTag) =>
+    isUp   = code == 1 or code == 2 or code == 3 or code == 4
+    isDn   = code == -1 or code == -2 or code == -3 or code == -4
+    txt    = switch code
+        1  => tfTag + " Engulf ▲"
+        -1 => tfTag + " Engulf ▼"
+        2  => tfTag + " Hammer ▲"
+        -2 => tfTag + " Shoot ▼"
+        3  => tfTag + " M.Star ▲"
+        -3 => tfTag + " E.Star ▼"
+        4  => tfTag + " V-Rev ▲"
+        -4 => tfTag + " V-Rev ▼"
+        5  => tfTag + " Doji"
+        6  => tfTag + " Inside"
+        => ""
+    lblCol = isUp ? color.new(color.teal, 15) : isDn ? color.new(color.red, 15) : color.new(color.orange, 25)
+    lblSty = isUp ? label.style_label_up : isDn ? label.style_label_down : label.style_label_center
+    yPos   = isUp ? low : isDn ? high : (high + low) * 0.5
+    label.new(bar_index, yPos, txt, color=lblCol, textcolor=color.white, style=lblSty, size=lblSize)
+
+if showLabels and barstate.isconfirmed
+    if s1 != 0 and s1 != nz(s1[1])
+        f_draw_label(s1, "4H")
+    if s2 != 0 and s2 != nz(s2[1])
+        f_draw_label(s2, "15m")
+
+// ==========================================
+// ТАБЛИЦА СТАТИСТИКИ
+// ==========================================
+f_pos(string p) =>
+    switch p
+        "top_right"    => position.top_right
+        "bottom_right" => position.bottom_right
+        "top_left"     => position.top_left
+        => position.bottom_left
+
+var table tbl = na
+if showTable and na(tbl)
+    tbl := table.new(f_pos(tablePosStr), 7, 10, bgcolor=color.new(#131722, 10), border_width=1, border_color=color.new(color.gray, 60))
+else if not showTable and not na(tbl)
+    table.delete(tbl)
+    tbl := na
+
+f_wr_str(int w, int t) => t > 0 ? str.tostring(w * 100.0 / t, "#.1") + "%" : "—"
+f_mv_str(float m, int t) => t > 0 ? (m / t >= 0 ? "+" : "") + str.tostring(m / t, "#.##") + "%" : "—"
+f_wr_col(int w, int t) =>
+    if t == 0
+        color.gray
+    else
+        wr = w * 100.0 / t
+        wr >= 55 ? color.lime : wr >= 45 ? color.yellow : color.red
+
+f_fill_row(int r, string name, int t1, int w1, float m1, int t2, int w2, float m2) =>
+    table.cell(tbl, 0, r, name, text_color=color.white, text_size=tblSize, text_halign=text.align_left)
+    table.cell(tbl, 1, r, str.tostring(t1), text_color=color.silver, text_size=tblSize)
+    table.cell(tbl, 2, r, f_wr_str(w1, t1), text_color=f_wr_col(w1, t1), text_size=tblSize)
+    table.cell(tbl, 3, r, f_mv_str(m1, t1), text_color=(t1 > 0 and m1 / t1 >= 0 ? color.teal : color.red), text_size=tblSize)
+    table.cell(tbl, 4, r, str.tostring(t2), text_color=color.silver, text_size=tblSize)
+    table.cell(tbl, 5, r, f_wr_str(w2, t2), text_color=f_wr_col(w2, t2), text_size=tblSize)
+    table.cell(tbl, 6, r, f_mv_str(m2, t2), text_color=(t2 > 0 and m2 / t2 >= 0 ? color.teal : color.red), text_size=tblSize)
+
+if showTable and not na(tbl) and barstate.islast and not na(st1) and not na(st2)
+    table.cell(tbl, 0, 0, "Паттерн (XAU)", text_color=color.yellow, bgcolor=color.new(#1e222d, 0), text_size=tblSize)
+    table.cell(tbl, 1, 0, "4H #",        text_color=color.aqua,   bgcolor=color.new(#1e222d, 0), text_size=tblSize)
+    table.cell(tbl, 2, 0, "4H WR",       text_color=color.aqua,   bgcolor=color.new(#1e222d, 0), text_size=tblSize)
+    table.cell(tbl, 3, 0, "4H Avg",      text_color=color.aqua,   bgcolor=color.new(#1e222d, 0), text_size=tblSize)
+    table.cell(tbl, 4, 0, "15m #",       text_color=color.orange, bgcolor=color.new(#1e222d, 0), text_size=tblSize)
+    table.cell(tbl, 5, 0, "15m WR",      text_color=color.orange, bgcolor=color.new(#1e222d, 0), text_size=tblSize)
+    table.cell(tbl, 6, 0, "15m Avg",     text_color=color.orange, bgcolor=color.new(#1e222d, 0), text_size=tblSize)
+
+    int tot1 = 0, int win1 = 0, int tot2 = 0, int win2 = 0
+    float sum1 = 0.0, float sum2 = 0.0
+
+    for k = 0 to 7
+        int t1 = int(array.get(st1, 1 + k * 3))
+        int w1 = int(array.get(st1, 2 + k * 3))
+        float m1 = array.get(st1, 3 + k * 3)
+
+        int t2 = int(array.get(st2, 1 + k * 3))
+        int w2 = int(array.get(st2, 2 + k * 3))
+        float m2 = array.get(st2, 3 + k * 3)
+
+        f_fill_row(k + 1, array.get(patNames, k), t1, w1, m1, t2, w2, m2)
+
+        tot1 += t1, win1 += w1, sum1 += m1
+        tot2 += t2, win2 += w2, sum2 += m2
+
+    table.cell(tbl, 0, 9, "ИТОГО (" + str.tostring(reactionBars) + " свеч.)", text_color=color.white, bgcolor=color.new(#1e222d, 0), text_size=tblSize)
+    table.cell(tbl, 1, 9, str.tostring(tot1), text_color=color.white, bgcolor=color.new(#1e222d, 0), text_size=tblSize)
+    table.cell(tbl, 2, 9, f_wr_str(win1, tot1), text_color=f_wr_col(win1, tot1), bgcolor=color.new(#1e222d, 0), text_size=tblSize)
+    table.cell(tbl, 3, 9, f_mv_str(sum1, tot1), text_color=color.white, bgcolor=color.new(#1e222d, 0), text_size=tblSize)
+    table.cell(tbl, 4, 9, str.tostring(tot2), text_color=color.white, bgcolor=color.new(#1e222d, 0), text_size=tblSize)
+    table.cell(tbl, 5, 9, f_wr_str(win2, tot2), text_color=f_wr_col(win2, tot2), bgcolor=color.new(#1e222d, 0), text_size=tblSize)
+    table.cell(tbl, 6, 9, f_mv_str(sum2, tot2), text_color=color.white, bgcolor=color.new(#1e222d, 0), text_size=tblSize)
