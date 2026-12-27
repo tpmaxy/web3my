@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>XAUTUSDT 4h Pattern &amp; AI MTF Terminal</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23111827'/><path d='M6 22 L12 14 L18 18 L26 8' stroke='%23f59e0b' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #131722;
+    --border: #2a2e39;
+    --text: #e2e8f0;
+    --muted: #8b949e;
+    --gold: #f59e0b;
+    --green: #10b981;
+    --red: #ef4444;
+    --blue: #3b82f6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
+  .badge {
+    font-size: 11px; padding: 2px 7px; border-radius: 99px;
+    background: rgba(245, 158, 11, 0.15); color: var(--gold); border: 1px solid rgba(245, 158, 11, 0.4);
+  }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--red); display: inline-block;
+  }
+  .status-dot.live { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .metrics {
+    display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px;
+  }
+  .metric { display: flex; flex-direction: column; }
+  .metric span { color: var(--muted); font-size: 10px; text-transform: uppercase; }
+  .metric strong { font-size: 13px; }
+  .main {
+    display: grid;
+    grid-template-columns: 1fr 310px;
+    flex: 1;
+    min-height: 0;
+  }
+  .left {
+    display: flex; flex-direction: column; min-width: 0; min-height: 0;
+    border-right: 1px solid var(--border);
+  }
+  .chart-wrap {
+    position: relative; flex: 1; min-height: 280px; background: var(--bg);
+  }
+  canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+  .tooltip {
+    position: absolute; top: 10px; left: 10px;
+    background: rgba(19, 23, 34, 0.9); border: 1px solid var(--border);
+    padding: 6px 10px; border-radius: 6px; font-size: 11px; pointer-events: none;
+    line-height: 1.5;
+  }
+  .live-banner {
+    position: absolute; top: 10px; right: 12px;
+    background: rgba(19, 23, 34, 0.92); border: 1px solid var(--gold);
+    padding: 6px 10px; border-radius: 6px; font-size: 11px; max-width: 280px;
+  }
+  .log-panel {
+    height: 190px; background: var(--panel); border-top: 1px solid var(--border);
+    overflow-y: auto; font-size: 11px;
+  }
+  table { width: 100%; border-collapse: collapse; }
+  th, td {
+    padding: 5px 8px; text-align: left; border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  th { position: sticky; top: 0; background: #1a202c; color: var(--muted); font-weight: 600; z-index: 2; }
+  .win { color: var(--green); font-weight: 700; }
+  .loss { color: var(--red); font-weight: 700; }
+  .wait { color: var(--gold); font-weight: 700; }
+  .sidebar {
+    background: var(--panel); padding: 12px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 12px; font-size: 12px;
+  }
+  .group {
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .group-title { font-size: 11px; font-weight: 700; color: var(--gold); text-transform: uppercase; }
+  label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  select, button {
+    background: #1f2937; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 8px; font-size: 12px; cursor: pointer;
+  }
+  button.primary {
+    background: var(--gold); color: #0b0e14; font-weight: 700; border: none;
+  }
+  button.primary:hover { filter: brightness(1.08); }
+  input[type="range"] { width: 100%; accent-color: var(--gold); }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; font-size: 11px; }
+  .checks label { justify-content: flex-start; gap: 5px; cursor: pointer; }
+  @media (max-width: 900px) {
+    .main { grid-template-columns: 1fr; overflow-y: auto; }
+    .sidebar { border-top: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="status-dot" id="wsDot"></span>
+    <span id="pairLabel">XAUTUSDT (Futures)</span>
+    <span class="badge">4H → LTF AI Confirm</span>
+    <span id="livePrice" style="color:var(--gold); font-variant-numeric:tabular-nums;">--</span>
+  </div>
+  <div class="metrics">
+    <div class="metric"><span>Баланс ($10 старт)</span><strong id="mBalance">$10.00</strong></div>
+    <div class="metric"><span>Winrate</span><strong id="mWinrate">0.0%</strong></div>
+    <div class="metric"><span>Сделок (W/L)</span><strong id="mTrades">0 (0/0)</strong></div>
+    <div class="metric"><span>Net PnL</span><strong id="mPnl">$0.00</strong></div>
+    <div class="metric"><span>Ожидание реакции</span><strong id="mPending" style="color:var(--gold)">0</strong></div>
+  </div>
+</header>
+
+<div class="main">
+  <div class="left">
+    <div class="chart-wrap">
+      <canvas id="chart"></canvas>
+      <div class="tooltip" id="tooltip">Загрузка данных с Binance...</div>
+      <div class="live-banner" id="liveBanner">Ожидание live-сигналов...</div>
+    </div>
+    <div class="log-panel">
+      <table>
+        <thead>
+          <tr>
+            <th>Время (4H)</th>
+            <th>Паттерн</th>
+            <th>Тип</th>
+            <th>AI Score (LTF)</th>
+            <th>Вход</th>
+            <th>SL</th>
+            <th>TP</th>
+            <th>Статус</th>
+            <th>PnL ($)</th>
+            <th>Баланс ($)</th>
+          </tr>
+        </thead>
+        <tbody id="tradeLog"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <aside class="sidebar">
+    <div class="group">
+      <div class="group-title">Рынок и Таймфреймы</div>
+      <label>Инструмент
+        <select id="symbolSel">
+          <option value="XAUTUSDT">XAUTUSDT (Futures)</option>
+          <option value="PAXGUSDT">PAXGUSDT (Spot fallback)</option>
+        </select>
+      </label>
+      <label>LTF для ИИ-подтверждения
+        <select id="ltfSel">
+          <option value="15m" selected>15m</option>
+          <option value="5m">5m</option>
+          <option value="1h">1h</option>
+        </select>
+      </label>
+      <button class="primary" id="btnReload">Обновить и проторговать</button>
+    </div>
+
+    <div class="group">
+      <div class="group-title">Риск-менеджмент ($10 Депозит)</div>
+      <label>Риск на сделку: <strong id="vRisk">10%</strong></label>
+      <input type="range" id="rRisk" min="2" max="50" value="10">
+      <label>Take Profit (R:R): <strong id="vRR">1 : 2.0</strong></label>
+      <input type="range" id="rRR" min="10" max="40" value="20">
+      <label>Порог ИИ-подтверждения: <strong id="vAi">60%</strong></label>
+      <input type="range" id="rAi" min="30" max="90" value="60">
+      <label>Макс. ожидание реакции (свеч 4H): <strong id="vWait">6</strong></label>
+      <input type="range" id="rWait" min="1" max="15" value="6">
+    </div>
+
+    <div class="group">
+      <div class="group-title">Активные 4H Паттерны</div>
+      <div class="checks">
+        <label><input type="checkbox" class="pat-cb" value="PinBar" checked> Pin Bar</label>
+        <label><input type="checkbox" class="pat-cb" value="Engulfing" checked> Engulfing</label>
+        <label><input type="checkbox" class="pat-cb" value="VReversal" checked> V-Reversal</label>
+        <label><input type="checkbox" class="pat-cb" value="Breakout" checked> Breakout</label>
+        <label><input type="checkbox" class="pat-cb" value="FVG" checked> FVG</label>
+        <label><input type="checkbox" class="pat-cb" value="RSIBB" checked> RSI + BB</label>
+      </div>
+    </div>
+
+    <div class="group" style="font-size:11px; color:var(--muted); line-height:1.45;">
+      <div class="group-title">Как работает ИИ-фильтр</div>
+      1. На <b>4H</b> находятся паттерны и ставятся в очередь ожидания реакции.<br>
+      2. На <b>LTF</b> (15m / 5m) алгоритм проверяет подтверждение: сдвиг структуры (BOS), положение цены к EMA21, импульс RSI(14) и объём выше среднего.<br>
+      3. Если AI Score &ge; порога — открывается сделка с SL за экстремум паттерна и TP по R:R.<br>
+      4. Скролл на графике — масштаб, перетаскивание — сдвиг истории.
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const canvas = $('chart');
+  const ctx = canvas.getContext('2d');
+
+  let state = {
+    symbol: 'XAUTUSDT',
+    ltf: '15m',
+    candles4h: [],
+    candlesLtf: [],
+    trades: [],
+    patterns: [],
+    ws: null,
+    viewCount: 110,
+    offset: 0,
+    isDragging: false,
+    dragStartX: 0,
+    dragStartOffset: 0,
+    mouseX: -1,
+    mouseY: -1
+  };
+
+  function getApiUrls(symbol, interval, limit) {
+    if (symbol === 'XAUTUSDT') {
+      return {
+        rest: `https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`,
+        ws: `wss://fstream.binance.com/ws/${symbol.toLowerCase()}@kline_4h`
+      };
+    }
+    return {
+      rest: `https://data-api.binance.vision/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`,
+      ws: `wss://stream.binance.com:9443/ws/${symbol.toLowerCase()}@kline_4h`
+    };
+  }
+
+  function parseKlines(raw) {
+    return raw.map(k => ({
+      t: k[0],
+      o: parseFloat(k[1]),
+      h: parseFloat(k[2]),
+      l: parseFloat(k[3]),
+      c: parseFloat(k[4]),
+      v: parseFloat(k[5])
+    }));
+  }
+
+  // Indicators
+  function calcEMA(arr, period) {
+    const k = 2 / (period + 1);
+    const out = [];
+    let ema = arr[0];
+    for (let i = 0; i < arr.length; i++) {
+      ema = i === 0 ? arr[0] : arr[i] * k + ema * (1 - k);
+      out.push(ema);
+    }
+    return out;
+  }
+
+  function calcRSI(candles, period = 14) {
+    const out = new Array(candles.length).fill(50);
+    let gains = 0, losses = 0;
+    for (let i = 1; i < candles.length; i++) {
+      const diff = candles[i].c - candles[i - 1].c;
+      if (i <= period) {
+        if (diff >= 0) gains += diff; else losses -= diff;
+        if (i === period) {
+          const rs = losses === 0 ? 100 : gains / losses;
+          out[i] = 100 - 100 / (1 + rs);
+        }
+      } else {
+        const g = diff > 0 ? diff : 0;
+        const l = diff < 0 ? -diff : 0;
+        gains = (gains * (period - 1) + g) / period;
+        losses = (losses * (period - 1) + l) / period;
+        const rs = losses === 0 ? 100 : gains / losses;
+        out[i] = 100 - 100 / (1 + rs);
+      }
+    }
+    return out;
+  }
+
+  function calcBB(candles, period = 20, mult = 2) {
+    const out = new Array(candles.length).fill(null);
+    for (let i = period - 1; i < candles.length; i++) {
+      let sum = 0;
+      for (let j = i - period + 1; j <= i; j++) sum += candles[j].c;
+      const mean = sum / period;
+      let sq = 0;
+      for (let j = i - period + 1; j <= i; j++) sq += (candles[j].c - mean) ** 2;
+      const std = Math.sqrt(sq / period);
+      out[i] = { upper: mean + mult * std, mid: mean, lower: mean - mult * std };
+    }
+    return out;
+  }
+
+  function calcATR(candles, period = 14) {
+    const out = new Array(candles.length).fill(0);
+    let trSum = 0;
+    for (let i = 1; i < candles.length; i++) {
+      const tr = Math.max(
+        candles[i].h - candles[i].l,
+        Math.abs(candles[i].h - candles[i - 1].c),
+        Math.abs(candles[i].l - candles[i - 1].c)
+      );
+      if (i <= period) {
+        trSum += tr;
+        out[i] = trSum / i;
+      } else {
+        out[i] = (out[i - 1] * (period - 1) + tr) / period;
+      }
+    }
+    return out;
+  }
+
+  // AI Scoring on Lower Timeframe (LTF)
+  function evaluateAIConfirmation(dir, fromTime, toTime, ltfCandles, ltfEma, ltfRsi) {
+    let bestScore = 0;
+    let confirmCandle = null;
+    for (let i = 20; i < ltfCandles.length; i++) {
+      const c = ltfCandles[i];
+      if (c.t < fromTime || c.t > toTime) continue;
+
+      let score = 0;
+      const ema = ltfEma[i];
+      const rsi = ltfRsi[i];
+      const prevHigh = Math.max(...ltfCandles.slice(i - 6, i).map(x => x.h));
+      const prevLow = Math.min(...ltfCandles.slice(i - 6, i).map(x => x.l));
+      const avgVol = ltfCandles.slice(i - 15, i).reduce((s, x) => s + x.v, 0) / 15;
+
+      if (dir === 'LONG') {
+        if (c.c > ema) score += 25;
+        if (c.c > prevHigh) score += 30; // BOS
+        if (rsi > 45 && rsi < 70) score += 20;
+        if (c.c > c.o && c.v > avgVol * 1.15) score += 25;
+      } else {
+        if (c.c < ema) score += 25;
+        if (c.c < prevLow) score += 30; // BOS
+        if (rsi < 55 && rsi > 30) score += 20;
+        if (c.c < c.o && c.v > avgVol * 1.15) score += 25;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        confirmCandle = c;
+      }
+    }
+    return { score: bestScore, candle: confirmCandle };
+  }
+
+  function runBacktest() {
+    const c4 = state.candles4h;
+    const ltf = state.candlesLtf;
+    if (c4.length < 30) return;
+
+    const activePats = new Set([...document.querySelectorAll('.pat-cb:checked')].map(el => el.value));
+    const riskPct = parseFloat($('rRisk').value) / 100;
+    const rr = parseFloat($('rRR').value) / 10;
+    const aiThreshold = parseInt($('rAi').value, 10);
+    const maxWait = parseInt($('rWait').value, 10);
+
+    const rsi4 = calcRSI(c4, 14);
+    const bb4 = calcBB(c4, 20, 2);
+    const atr4 = calcATR(c4, 14);
+
+    const ltfEma = ltf.length ? calcEMA(ltf.map(x => x.c), 21) : [];
+    const ltfRsi = ltf.length ? calcRSI(ltf, 14) : [];
+
+    const patterns = [];
+    for (let i = 20; i < c4.length - 1; i++) {
+      const c = c4[i];
+      const p1 = c4[i - 1];
+      const p2 = c4[i - 2];
+      const body = Math.abs(c.c - c.o);
+      const range = c.h - c.l || 0.0001;
+      const upperWick = c.h - Math.max(c.o, c.c);
+      const lowerWick = Math.min(c.o, c.c) - c.l;
+      const atr = atr4[i] || range;
+
+      // 1. Pin Bar
+      if (activePats.has('PinBar')) {
+        if (lowerWick > body * 2.2 && lowerWick > range * 0.55) {
+          patterns.push({ idx: i, name: 'PinBar', dir: 'LONG', sl: c.l - atr * 0.25 });
+        } else if (upperWick > body * 2.2 && upperWick > range * 0.55) {
+          patterns.push({ idx: i, name: 'PinBar', dir: 'SHORT', sl: c.h + atr * 0.25 });
+        }
+      }
+      // 2. Engulfing
+      if (activePats.has('Engulfing')) {
+        if (p1.c < p1.o && c.c > c.o && c.c >= p1.o && c.o <= p1.c && body > Math.abs(p1.c - p1.o)) {
+          patterns.push({ idx: i, name: 'Engulfing', dir: 'LONG', sl: Math.min(c.l, p1.l) - atr * 0.2 });
+        } else if (p1.c > p1.o && c.c < c.o && c.c <= p1.o && c.o >= p1.c && body > Math.abs(p1.c - p1.o)) {
+          patterns.push({ idx: i, name: 'Engulfing', dir: 'SHORT', sl: Math.max(c.h, p1.h) + atr * 0.2 });
+        }
+      }
+      // 3. V-Reversal
+      if (activePats.has('VReversal')) {
+        if (p1.c < p1.o && c.c > c.o && p1.l < p2.l && c.c > p1.h) {
+          patterns.push({ idx: i, name: 'V-Reversal', dir: 'LONG', sl: p1.l - atr * 0.2 });
+        } else if (p1.c > p1.o && c.c < c.o && p1.h > p2.h && c.c < p1.l) {
+          patterns.push({ idx: i, name: 'V-Reversal', dir: 'SHORT', sl: p1.h + atr * 0.2 });
+        }
+      }
+      // 4. Consolidation Breakout
+      if (activePats.has('Breakout')) {
+        const hi = Math.max(...c4.slice(i - 10, i).map(x => x.h));
+        const lo = Math.min(...c4.slice(i - 10, i).map(x => x.l));
+        if (c.c > hi && body > atr * 0.5) {
+          patterns.push({ idx: i, name: 'Breakout', dir: 'LONG', sl: c.l - atr * 0.5 });
+        } else if (c.c < lo && body > atr * 0.5) {
+          patterns.push({ idx: i, name: 'Breakout', dir: 'SHORT', sl: c.h + atr * 0.5 });
+        }
+      }
+      // 5. FVG
+      if (activePats.has('FVG')) {
+        if (c.l > p2.h && (c.l - p2.h) > atr * 0.15) {
+          patterns.push({ idx: i, name: 'FVG', dir: 'LONG', sl: p2.h - atr * 0.4 });
+        } else if (c.h < p2.l && (p2.l - c.h) > atr * 0.15) {
+          patterns.push({ idx: i, name: 'FVG', dir: 'SHORT', sl: p2.l + atr * 0.4 });
+        }
+      }
+      // 6. RSI + Bollinger Reversal
+      if (activePats.has('RSIBB') && bb4[i]) {
+        if (c.l < bb4[i].lower && rsi4[i] < 32 && c.c > c.o) {
+          patterns.push({ idx: i, name: 'RSI+BB', dir: 'LONG', sl: c.l - atr * 0.3 });
+        } else if (c.h > bb4[i].upper && rsi4[i] > 68 && c.c < c.o) {
+          patterns.push({ idx: i, name: 'RSI+BB', dir: 'SHORT', sl: c.h + atr * 0.3 });
+        }
+      }
+    }
+
+    // Deduplicate same candle
+    const uniquePats = [];
+    const seen = new Set();
+    for (const p of patterns) {
+      if (!seen.has(p.idx)) {
+        seen.add(p.idx);
+        uniquePats.push(p);
+      }
+    }
+    state.patterns = uniquePats;
+
+    // Trade simulation starting at $10
+    let balance = 10.0;
+    const trades = [];
+    let wins = 0, losses = 0, pendingCount = 0;
+
+    for (const p of uniquePats) {
+      const patCandle = c4[p.idx];
+      const windowEndIdx = Math.min(c4.length - 1, p.idx + maxWait);
+      const fromTime = patCandle.t;
+      const toTime = c4[windowEndIdx].t + 4 * 3600 * 1000;
+
+      // AI confirm on LTF if available, otherwise fallback to 4H reaction
+      let aiScore = 0;
+      let entryPrice = patCandle.c;
+      let entryIdx = p.idx + 1;
+
+      if (ltf.length > 30 && fromTime >= ltf[0].t) {
+        const res = evaluateAIConfirmation(p.dir, fromTime, toTime, ltf, ltfEma, ltfRsi);
+        aiScore = res.score;
+        if (res.candle) {
+          entryPrice = res.candle.c;
+          const foundIdx = c4.findIndex(x => x.t >= res.candle.t);
+          if (foundIdx >= 0) entryIdx = foundIdx;
+        }
+      } else {
+        // Historical fallback before LTF window
+        const nextC = c4[Math.min(p.idx + 1, c4.length - 1)];
+        const confirm4h = (p.dir === 'LONG' && nextC.c > patCandle.c) || (p.dir === 'SHORT' && nextC.c < patCandle.c);
+        aiScore = confirm4h ? 70 : 40;
+        entryPrice = nextC.o;
+      }
+
+      if (aiScore < aiThreshold) {
+        continue;
+      }
+
+      const sl = p.sl;
+      const riskDist = Math.abs(entryPrice - sl);
+      if (riskDist <= 0 || riskDist / entryPrice > 0.15) continue;
+
+      const tp = p.dir === 'LONG' ? entryPrice + riskDist * rr : entryPrice - riskDist * rr;
+      let status = 'PENDING';
+      let exitIdx = c4.length - 1;
+
+      for (let j = entryIdx; j < c4.length; j++) {
+        const bc = c4[j];
+        if (p.dir === 'LONG') {
+          if (bc.l <= sl) { status = 'LOSS'; exitIdx = j; break; }
+          if (bc.h >= tp) { status = 'WIN'; exitIdx = j; break; }
+        } else {
+          if (bc.h >= sl) { status = 'LOSS'; exitIdx = j; break; }
+          if (bc.l <= tp) { status = 'WIN'; exitIdx = j; break; }
+        }
+      }
+
+      const riskUsd = balance * riskPct;
+      let pnl = 0;
+      if (status === 'WIN') { pnl = riskUsd * rr; wins++; }
+      else if (status === 'LOSS') { pnl = -riskUsd; losses++; }
+      else { pendingCount++; }
+
+      balance = Math.max(0, balance + pnl);
+      trades.push({
+        t: patCandle.t,
+        idx: p.idx,
+        entryIdx,
+        exitIdx,
+        name: p.name,
+        dir: p.dir,
+        aiScore,
+        entry: entryPrice,
+        sl,
+        tp,
+        status,
+        pnl,
+        balance
+      });
+    }
+
+    state.trades = trades;
+    const totalClosed = wins + losses;
+    const winrate = totalClosed > 0 ? (wins / totalClosed) * 100 : 0;
+
+    $('mBalance').textContent = `$${balance.toFixed(2)}`;
+    $('mBalance').style.color = balance >= 10 ? 'var(--green)' : 'var(--red)';
+    $('mWinrate').textContent = `${winrate.toFixed(1)}%`;
+    $('mTrades').textContent = `${totalClosed} (${wins}/${losses})`;
+    const net = balance - 10;
+    $('mPnl').textContent = `${net >= 0 ? '+' : ''}$${net.toFixed(2)}`;
+    $('mPnl').style.color = net >= 0 ? 'var(--green)' : 'var(--red)';
+    $('mPending').textContent = pendingCount;
+
+    // Live banner
+    const lastTrade = trades[trades.length - 1];
+    if (lastTrade && lastTrade.status === 'PENDING') {
+      $('liveBanner').innerHTML = `<b style="color:var(--gold)">LIVE СИГНАЛ: ${lastTrade.name} (${lastTrade.dir})</b><br>AI: ${lastTrade.aiScore}% | Вход: ${lastTrade.entry.toFixed(2)}<br>TP: <span style="color:var(--green)">${lastTrade.tp.toFixed(2)}</span> | SL: <span style="color:var(--red)">${lastTrade.sl.toFixed(2)}</span>`;
+    } else {
+      $('liveBanner').textContent = `Live мониторинг ${state.symbol} (4H → ${state.ltf}): ожидание реакции...`;
+    }
+
+    // Populate table
+    const tbody = $('tradeLog');
+    tbody.innerHTML = trades.slice().reverse().map(tr => {
+      const d = new Date(tr.t).toISOString().replace('T', ' ').slice(5, 16);
+      const cls = tr.status === 'WIN' ? 'win' : tr.status === 'LOSS' ? 'loss' : 'wait';
+      return `<tr>
+        <td>${d}</td>
+        <td>${tr.name}</td>
+        <td style="color:${tr.dir==='LONG'?'var(--green)':'var(--red)'}">${tr.dir}</td>
+        <td>${tr.aiScore}%</td>
+        <td>${tr.entry.toFixed(2)}</td>
+        <td>${tr.sl.toFixed(2)}</td>
+        <td>${tr.tp.toFixed(2)}</td>
+        <td class="${cls}">${tr.status}</td>
+        <td class="${cls}">${tr.pnl >= 0 ? '+' : ''}${tr.pnl.toFixed(2)}</td>
+        <td>$${tr.balance.toFixed(2)}</td>
+      </tr>`;
+    }).join('');
+
+    drawChart();
+  }
+
+  function drawChart() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const w = rect.width, h = rect.height;
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(0, 0, w, h);
+
+    const c4 = state.candles4h;
+    if (!c4.length) return;
+
+    const padR = 66, padT = 20, padB = 24;
+    const plotW = w - padR;
+    const plotH = h - padT - padB;
+
+    const count = Math.min(state.viewCount, c4.length);
+    const maxOffset = Math.max(0, c4.length - count);
+    state.offset = Math.max(0, Math.min(maxOffset, state.offset));
+    const end = c4.length - state.offset;
+    const start = Math.max(0, end - count);
+    const slice = c4.slice(start, end);
+
+    let minP = Math.min(...slice.map(c => c.l));
+    let maxP = Math.max(...slice.map(c => c.h));
+    for (const tr of state.trades) {
+      if (tr.exitIdx >= start && tr.idx <= end) {
+        minP = Math.min(minP, tr.sl, tr.tp);
+        maxP = Math.max(maxP, tr.sl, tr.tp);
+      }
+    }
+    const pPad = (maxP - minP) * 0.06 || 1;
+    minP -= pPad; maxP += pPad;
+
+    const xOf = idx => ((idx - start) + 0.5) * (plotW / slice.length);
+    const yOf = p => padT + (1 - (p - minP) / (maxP - minP)) * plotH;
+    const cw = Math.max(2, (plotW / slice.length) * 0.65);
+
+    // Grid
+    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    ctx.lineWidth = 1;
+    ctx.font = '10px monospace';
+    ctx.fillStyle = '#8b949e';
+    for (let i = 0; i <= 6; i++) {
+      const p = minP + (i / 6) * (maxP - minP);
+      const y = yOf(p);
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+      ctx.fillText(p.toFixed(2), plotW + 6, y + 3);
+    }
+
+    // Trade TP/SL Zones
+    for (const tr of state.trades) {
+      if (tr.exitIdx < start || tr.idx > end) continue;
+      const x1 = xOf(Math.max(start, tr.entryIdx));
+      const x2 = xOf(Math.min(end - 1, tr.exitIdx));
+      const zw = Math.max(12, x2 - x1);
+      const yE = yOf(tr.entry), yTP = yOf(tr.tp), ySL = yOf(tr.sl);
+
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+      ctx.fillRect(x1, Math.min(yE, yTP), zw, Math.abs(yTP - yE));
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.6)';
+      ctx.strokeRect(x1, Math.min(yE, yTP), zw, Math.abs(yTP - yE));
+
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+      ctx.fillRect(x1, Math.min(yE, ySL), zw, Math.abs(ySL - yE));
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.6)';
+      ctx.strokeRect(x1, Math.min(yE, ySL), zw, Math.abs(ySL - yE));
+
+      // Pattern label
+      const px = xOf(tr.idx);
+      const py = tr.dir === 'LONG' ? yOf(c4[tr.idx].l) + 14 : yOf(c4[tr.idx].h) - 8;
+      ctx.fillStyle = tr.dir === 'LONG' ? '#10b981' : '#ef4444';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.fillText(`${tr.name} ${tr.status}`, px - 18, py);
+    }
+
+    // Candles
+    for (let i = start; i < end; i++) {
+      const c = c4[i];
+      const x = xOf(i);
+      const isUp = c.c >= c.o;
+      ctx.strokeStyle = isUp ? '#10b981' : '#ef4444';
+      ctx.fillStyle = isUp ? '#10b981' : '#ef4444';
+      ctx.beginPath();
+      ctx.moveTo(x, yOf(c.h));
+      ctx.lineTo(x, yOf(c.l));
+      ctx.stroke();
+      const top = yOf(Math.max(c.o, c.c));
+      const bot = yOf(Math.min(c.o, c.c));
+      ctx.fillRect(x - cw / 2, top, cw, Math.max(1.5, bot - top));
+    }
+
+    // Crosshair
+    if (state.mouseX > 0 && state.mouseX < plotW && state.mouseY > padT && state.mouseY < h - padB) {
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(state.mouseX, padT); ctx.lineTo(state.mouseX, h - padB);
+      ctx.moveTo(0, state.mouseY); ctx.lineTo(plotW, state.mouseY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const ci = Math.min(end - 1, Math.max(start, start + Math.floor(state.mouseX / (plotW / slice.length))));
+      const cc = c4[ci];
+      if (cc) {
+        $('tooltip').innerHTML =
+          `<b>${state.symbol} 4H</b> | ${new Date(cc.t).toISOString().replace('T',' ').slice(0,16)} UTC<br>` +
+          `O: ${cc.o.toFixed(2)} | H: ${cc.h.toFixed(2)} | L: ${cc.l.toFixed(2)} | C: ${cc.c.toFixed(2)}`;
+      }
+    }
+  }
+
+  async function loadData() {
+    state.symbol = $('symbolSel').value;
+    state.ltf = $('ltfSel').value;
+    $('pairLabel').textContent = state.symbol === 'XAUTUSDT' ? 'XAUTUSDT (Futures)' : 'PAXGUSDT (Spot)';
+    $('tooltip').textContent = `Загрузка ${state.symbol} 4H и ${state.ltf}...`;
+
+    try {
+      const u4 = getApiUrls(state.symbol, '4h', 500);
+      const uL = getApiUrls(state.symbol, state.ltf, 1000);
+      const [r4, rL] = await Promise.all([fetch(u4.rest), fetch(uL.rest)]);
+      if (!r4.ok) throw new Error('HTTP ' + r4.status);
+      state.candles4h = parseKlines(await r4.json());
+      state.candlesLtf = rL.ok ? parseKlines(await rL.json()) : [];
+      state.offset = 0;
+
+      const lastC = state.candles4h[state.candles4h.length - 1];
+      if (lastC) $('livePrice').textContent = `$${lastC.c.toFixed(2)}`;
+
+      runBacktest();
+      connectWS(u4.ws);
+    } catch (e) {
+      $('tooltip').textContent = `Ошибка загрузки ${state.symbol}: ${e.message}. Попробуй PAXGUSDT.`;
+    }
+  }
+
+  function connectWS(url) {
+    if (state.ws) { try { state.ws.close(); } catch {} }
+    $('wsDot').classList.remove('live');
+    const ws = new WebSocket(url);
+    state.ws = ws;
+    ws.onopen = () => $('wsDot').classList.add('live');
+    ws.onclose = () => $('wsDot').classList.remove('live');
+    ws.onmessage = ev => {
+      const msg = JSON.parse(ev.data);
+      if (!msg.k) return;
+      const k = msg.k;
+      const candle = { t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v };
+      $('livePrice').textContent = `$${candle.c.toFixed(2)}`;
+      const c4 = state.candles4h;
+      if (c4.length && c4[c4.length - 1].t === candle.t) {
+        c4[c4.length - 1] = candle;
+      } else {
+        c4.push(candle);
+      }
+      if (k.x) runBacktest(); else drawChart();
+    };
+  }
+
+  // Events
+  $('btnReload').onclick = loadData;
+  ['rRisk','rRR','rAi','rWait'].forEach(id => {
+    $(id).oninput = () => {
+      $('vRisk').textContent = $('rRisk').value + '%';
+      $('vRR').textContent = '1 : ' + ($('rRR').value / 10).toFixed(1);
+      $('vAi').textContent = $('rAi').value + '%';
+      $('vWait').textContent = $('rWait').value;
+      runBacktest();
+    };
+  });
+  document.querySelectorAll('.pat-cb').forEach(cb => cb.onchange = runBacktest);
+
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    state.viewCount = Math.max(30, Math.min(350, state.viewCount + (e.deltaY > 0 ? 12 : -12)));
+    drawChart();
+  });
+  canvas.addEventListener('mousedown', e => {
+    state.isDragging = true; state.dragStartX = e.clientX; state.dragStartOffset = state.offset;
+  });
+  window.addEventListener('mouseup', () => state.isDragging = false);
+  window.addEventListener('mousemove', e => {
+    const r = canvas.getBoundingClientRect();
+    state.mouseX = e.clientX - r.left;
+    state.mouseY = e.clientY - r.top;
+    if (state.isDragging) {
+      const dx = e.clientX - state.dragStartX;
+      state.offset = state.dragStartOffset + Math.round(dx / 8);
+    }
+    drawChart();
+  });
+  window.addEventListener('resize', drawChart);
+
+  loadData();
+})();
+</script>
+</body>
+</html>
