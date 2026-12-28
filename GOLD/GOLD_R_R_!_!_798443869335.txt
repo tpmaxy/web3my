@@ -1,20 +1,21 @@
 //@version=6
-indicator("Gold Patterns 40 v4.5.1 (Big Font)", overlay=true, max_labels_count=400, max_boxes_count=300)
+indicator("Gold Patterns 40 v4.5.3 (No Weekends + 2 Tables)", overlay=true, max_labels_count=400, max_boxes_count=300)
 
 // --- Настройки ---
-grpPat      = "Паттерны (40+) и фильтры"
-structFirst = input.bool(true,  "Приоритет структурных паттернов", group=grpPat)
-useCandles  = input.bool(true,  "Свечные паттерны", group=grpPat)
-useStruct   = input.bool(true,  "Структурные / ценовые паттерны", group=grpPat)
-useHS       = input.bool(true,  "H&S / Inverse H&S", group=grpPat)
-useTrend    = input.bool(true,  "Фильтр по EMA", group=grpPat)
-useSlope    = input.bool(true,  "Фильтр наклона EMA", group=grpPat)
-emaLen      = input.int(100,    "Период EMA", minval=10, maxval=500, group=grpPat)
-dojiRatio   = input.float(0.15, "Макс. тело Doji / диапазон", minval=0.01, maxval=0.6, step=0.01, group=grpPat)
-marBodyPct  = input.float(0.85, "Мин. тело / диапазон (MarL/MarS)", minval=0.5, maxval=0.99, step=0.01, group=grpPat)
-minRngAtr   = input.float(0.45, "Мин. диапазон свечи (x ATR)", minval=0.0, maxval=3.0, step=0.05, group=grpPat)
+grpPat       = "Паттерны (40+) и фильтры"
+skipWeekends = input.bool(true,  "Не торговать в выходные (Сб–Вс)", group=grpPat)
+structFirst  = input.bool(true,  "Приоритет структурных паттернов", group=grpPat)
+useCandles   = input.bool(true,  "Свечные паттерны", group=grpPat)
+useStruct    = input.bool(true,  "Структурные / ценовые паттерны", group=grpPat)
+useHS        = input.bool(true,  "H&S / Inverse H&S", group=grpPat)
+useTrend     = input.bool(true,  "Фильтр по EMA", group=grpPat)
+useSlope     = input.bool(true,  "Фильтр наклона EMA", group=grpPat)
+emaLen       = input.int(100,    "Период EMA", minval=10, maxval=500, group=grpPat)
+dojiRatio    = input.float(0.15, "Макс. тело Doji / диапазон", minval=0.01, maxval=0.6, step=0.01, group=grpPat)
+marBodyPct   = input.float(0.85, "Мин. тело / диапазон (MarL/MarS)", minval=0.5, maxval=0.99, step=0.01, group=grpPat)
+minRngAtr    = input.float(0.45, "Мин. диапазон свечи (x ATR)", minval=0.0, maxval=3.0, step=0.05, group=grpPat)
 
-grpWake     = "Оживление и реакция рынка"
+grpWake      = "Оживление и реакция рынка"
 useWake      = input.bool(false, "Фильтр оживления рынка (wake)", group=grpWake)
 wakeLookback = input.int(8,     "Окно штиля для wake (баров)", minval=3, maxval=40, group=grpWake)
 wakeMult     = input.float(1.15, "Множитель оживления (rng/ATR)", minval=0.5, maxval=3.0, step=0.05, group=grpWake)
@@ -23,25 +24,26 @@ reactBars    = input.int(3,     "Окно реакции (баров)", minval=1
 reactMinAtr  = input.float(0.20, "Мин. импульс реакции (x ATR)", minval=0.0, maxval=2.0, step=0.05, group=grpWake)
 requireBreak = input.bool(false, "Требовать пробой ext сигнальной свечи", group=grpWake)
 
-grpRisk     = "Риск / Симуляция"
-atrLen      = input.int(14,     "Период ATR", minval=2, maxval=100, group=grpRisk)
-slMult      = input.float(1.5,  "SL (x ATR)", minval=0.2, maxval=10.0, step=0.1, group=grpRisk)
-useFixedRR  = input.bool(true,  "Строго R:R от риска (иначе x ATR)", group=grpRisk)
-rrMult      = input.float(1.2,  "Целевой R:R (1.0 = 1:1)", minval=0.2, maxval=10.0, step=0.1, group=grpRisk)
-tpMult      = input.float(1.5,  "TP (x ATR, если выкл. R:R)", minval=0.2, maxval=10.0, step=0.1, group=grpRisk)
-maxHold     = input.int(16,     "Макс. баров в сделке", minval=2, maxval=200, group=grpRisk)
-useBE       = input.bool(false, "Перевод в БУ (после trigger R)", group=grpRisk)
-beTriggerR  = input.float(0.7,  "Триггер БУ (R)", minval=0.2, maxval=5.0, step=0.1, group=grpRisk)
-costR       = input.float(0.03, "Издержки на сделку (R)", minval=0.0, maxval=0.5, step=0.01, group=grpRisk)
+grpRisk      = "Риск / Симуляция"
+atrLen       = input.int(14,     "Период ATR", minval=2, maxval=100, group=grpRisk)
+slMult       = input.float(1.5,  "SL (x ATR)", minval=0.2, maxval=10.0, step=0.1, group=grpRisk)
+useFixedRR   = input.bool(true,  "Строго R:R от риска (иначе x ATR)", group=grpRisk)
+rrMult       = input.float(1.2,  "Целевой R:R (1.0 = 1:1)", minval=0.2, maxval=10.0, step=0.1, group=grpRisk)
+tpMult       = input.float(1.5,  "TP (x ATR, если выкл. R:R)", minval=0.2, maxval=10.0, step=0.1, group=grpRisk)
+maxHold      = input.int(16,     "Макс. баров в сделке", minval=2, maxval=200, group=grpRisk)
+useBE        = input.bool(false, "Перевод в БУ (после trigger R)", group=grpRisk)
+beTriggerR   = input.float(0.7,  "Триггер БУ (R)", minval=0.2, maxval=5.0, step=0.1, group=grpRisk)
+costR        = input.float(0.03, "Издержки на сделку (R)", minval=0.0, maxval=0.5, step=0.01, group=grpRisk)
 
-grpUi       = "Отображение и отчёт"
+grpUi        = "Отображение и отчёт"
 showLabels    = input.bool(true,          "Показывать метки", group=grpUi)
 labelFontOpt  = input.string("Normal",    "Размер меток", options=["Small", "Normal", "Large"], group=grpUi)
 showBoxes     = input.bool(true,          "Рисовать прямоугольники TP/SL", group=grpUi)
 boxAlpha      = input.int(75,             "Прозрачность зон (0-95)", minval=10, maxval=95, group=grpUi)
 showTable     = input.bool(true,          "Общая таблица", group=grpUi)
-showRepTbl    = input.bool(true,          "Таблица по паттернам (топ-12)", group=grpUi)
-tblFontOpt    = input.string("Large",     "Размер шрифта таблиц", options=["Small", "Normal", "Large", "Huge"], group=grpUi)
+showRepTbl    = input.bool(true,          "Таблицы по паттернам (2 шт.)", group=grpUi)
+showAllPats   = input.bool(true,          "Выводить все паттерны (без порога N)", group=grpUi)
+tblFontOpt    = input.string("Normal",    "Размер шрифта таблиц", options=["Small", "Normal", "Large", "Huge"], group=grpUi)
 minTradesTbl  = input.int(10,             "Мин. сделок (W+L) для фильтра", minval=1, maxval=200, group=grpUi)
 disableLosers = input.bool(true,          "Отключать паттерны с SumR < 0", group=grpUi)
 sortBy        = input.string("SumR",      "Сортировка таблицы", options=["SumR", "WR%", "AvgR"], group=grpUi)
@@ -51,13 +53,18 @@ fmtR(float val) =>
     (val > 0 ? "+" : "") + str.tostring(val, "#.##")
 
 getTblFont(string opt) =>
-    opt == "Small" ? size.small : opt == "Normal" ? size.normal : opt == "Huge" ? size.huge : size.large
+    opt == "Small" ? size.small : opt == "Large" ? size.large : opt == "Huge" ? size.huge : size.normal
 
 getLblSize(string opt) =>
     opt == "Small" ? size.small : opt == "Large" ? size.large : size.normal
 
 txtSize = getTblFont(tblFontOpt)
 lblSize = getLblSize(labelFontOpt)
+
+// --- Календарный фильтр выходных ---
+barDow       = dayofweek(time, syminfo.timezone)
+isWeekend    = barDow == dayofweek.saturday or barDow == dayofweek.sunday
+tradingDayOk = not skipWeekends or not isWeekend
 
 // --- Базовые величины ---
 rng          = math.max(high - low, syminfo.mintick)
@@ -156,7 +163,8 @@ var array<int>   patW    = array.new_int(nPat, 0)
 var array<int>   patL    = array.new_int(nPat, 0)
 var array<int>   patT    = array.new_int(nPat, 0)
 var array<float> patSumR = array.new_float(nPat, 0.0)
-var int blockedPat = 0
+var int blockedPat   = 0
+var int weekendSkips = 0
 
 isPatAllowed(int idx) =>
     if idx < 0 or not disableLosers
@@ -302,7 +310,11 @@ if not structFirst
         else if p_brkLow
             sigDir := -1, sigIdx := 38
 
-if sigIdx >= 0 and not isPatAllowed(sigIdx)
+if sigIdx >= 0 and not tradingDayOk
+    weekendSkips += 1
+    sigDir := 0
+    sigIdx := -1
+else if sigIdx >= 0 and not isPatAllowed(sigIdx)
     blockedPat += 1
     sigDir := 0
     sigIdx := -1
@@ -434,20 +446,23 @@ string openTag    = ""
 float  openAtr    = na
 
 if posDir == 0 and pendDir != 0
-    age   = bar_index - pendStartIdx
-    impOk = pendDir == 1 ? (close >= pendRefPx + pendAtr * reactMinAtr) : (close <= pendRefPx - pendAtr * reactMinAtr)
-    brkOk = not requireBreak or (pendDir == 1 ? (high > pendHigh) : (low < pendLow))
-    if impOk and brkOk
-        openDir    := pendDir
-        openPatIdx := pendPatIdx
-        openTag    := pendTag
-        openAtr    := pendAtr
-        pendDir    := 0
-    else if age >= reactBars
-        skippedReact += 1
-        pendDir      := 0
+    if not tradingDayOk
+        pendDir := 0
+    else
+        age   = bar_index - pendStartIdx
+        impOk = pendDir == 1 ? (close >= pendRefPx + pendAtr * reactMinAtr) : (close <= pendRefPx - pendAtr * reactMinAtr)
+        brkOk = not requireBreak or (pendDir == 1 ? (high > pendHigh) : (low < pendLow))
+        if impOk and brkOk
+            openDir    := pendDir
+            openPatIdx := pendPatIdx
+            openTag    := pendTag
+            openAtr    := pendAtr
+            pendDir    := 0
+        else if age >= reactBars
+            skippedReact += 1
+            pendDir      := 0
 
-if posDir == 0 and pendDir == 0 and sigDir != 0 and sigIdx >= 0 and not na(atr) and atr > 0
+if posDir == 0 and pendDir == 0 and sigDir != 0 and sigIdx >= 0 and not na(atr) and atr > 0 and tradingDayOk
     if useReact
         pendDir      := sigDir
         pendPatIdx   := sigIdx
@@ -463,7 +478,7 @@ if posDir == 0 and pendDir == 0 and sigDir != 0 and sigIdx >= 0 and not na(atr) 
         openTag    := sigTag
         openAtr    := atr
 
-if posDir == 0 and openDir != 0 and not na(openAtr) and openAtr > 0
+if posDir == 0 and openDir != 0 and not na(openAtr) and openAtr > 0 and tradingDayOk
     posDir    := openDir
     posPatIdx := openPatIdx
     entryPx   := close
@@ -513,7 +528,7 @@ if posDir == 0 and openDir != 0 and not na(openAtr) and openAtr > 0
 plot(useTrend ? emaVal : na, "EMA", color=color.new(color.blue, 40), linewidth=1)
 
 // --- Общая таблица ---
-var table statTbl = table.new(position.top_left, 2, 11, border_width=1)
+var table statTbl = table.new(position.top_left, 2, 12, border_width=1)
 if showTable and barstate.islast
     closed   = wins + losses
     total    = closed + timeouts
@@ -532,22 +547,56 @@ if showTable and barstate.islast
     table.cell(statTbl, 1, 3, str.tostring(skippedReact), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
     table.cell(statTbl, 0, 4, "Blocked",    text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
     table.cell(statTbl, 1, 4, str.tostring(blockedPat), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
-    table.cell(statTbl, 0, 5, "Win Rate",   text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
-    table.cell(statTbl, 1, 5, str.tostring(wr, "#.#") + "%", text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
-    table.cell(statTbl, 0, 6, "Avg Win R",  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
-    table.cell(statTbl, 1, 6, fmtR(avgWinR), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
-    table.cell(statTbl, 0, 7, "Avg Loss R", text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
-    table.cell(statTbl, 1, 7, fmtR(avgLossR), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
-    table.cell(statTbl, 0, 8, "Timeout R",  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
-    table.cell(statTbl, 1, 8, fmtR(sumTimeR), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
-    table.cell(statTbl, 0, 9, "Sum R",      text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
-    table.cell(statTbl, 1, 9, fmtR(sumR),   text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
-    table.cell(statTbl, 0, 10, "Avg R",     text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
-    table.cell(statTbl, 1, 10, fmtR(avgR),  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 5, "Wknd Skip",  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 5, str.tostring(weekendSkips), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 6, "Win Rate",   text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 6, str.tostring(wr, "#.#") + "%", text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 7, "Avg Win R",  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 7, fmtR(avgWinR), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 8, "Avg Loss R", text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 8, fmtR(avgLossR), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 9, "Timeout R",  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 9, fmtR(sumTimeR), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 10, "Sum R",     text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 10, fmtR(sumR),  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 11, "Avg R",     text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 11, fmtR(avgR),  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
 
-// --- Таблица паттернов + Pine Logs ---
-var table repTbl = table.new(position.bottom_left, 5, 13, border_width=1)
+// --- 2 таблицы паттернов + Pine Logs ---
+int HALF_ROWS = 21
+var table repTbl1 = table.new(position.bottom_left,  5, HALF_ROWS + 1, border_width=1)
+var table repTbl2 = table.new(position.bottom_right, 5, HALF_ROWS + 1, border_width=1)
 var bool loggedOnce = false
+
+fillPatTable(table tbl, array<int> src, int startIdx, string hdrPat, string txtSz) =>
+    table.cell(tbl, 0, 0, hdrPat,  text_color=color.white, text_size=txtSz, bgcolor=color.black)
+    table.cell(tbl, 1, 0, "W/L/T", text_color=color.white, text_size=txtSz, bgcolor=color.black)
+    table.cell(tbl, 2, 0, "WR%",   text_color=color.white, text_size=txtSz, bgcolor=color.black)
+    table.cell(tbl, 3, 0, "SumR",  text_color=color.white, text_size=txtSz, bgcolor=color.black)
+    table.cell(tbl, 4, 0, "AvgR",  text_color=color.white, text_size=txtSz, bgcolor=color.black)
+
+    int nSrc = array.size(src)
+    for r = 0 to HALF_ROWS - 1
+        int pos = startIdx + r
+        if pos < nSrc
+            int idx = array.get(src, pos)
+            int w   = array.get(patW, idx)
+            int l   = array.get(patL, idx)
+            int t   = array.get(patT, idx)
+            int tot = w + l + t
+            int cl  = w + l
+            float wr = cl > 0 ? w * 100.0 / cl : 0.0
+            float sr = array.get(patSumR, idx)
+            float ar = tot > 0 ? sr / tot : 0.0
+            color bg = sr >= 0 ? color.new(color.teal, 70) : color.new(color.red, 70)
+            table.cell(tbl, 0, r + 1, array.get(patNames, idx), text_color=color.white, text_size=txtSz, bgcolor=bg)
+            table.cell(tbl, 1, r + 1, str.tostring(w) + "/" + str.tostring(l) + "/" + str.tostring(t), text_color=color.white, text_size=txtSz, bgcolor=bg)
+            table.cell(tbl, 2, r + 1, str.tostring(wr, "#.#") + "%", text_color=color.white, text_size=txtSz, bgcolor=bg)
+            table.cell(tbl, 3, r + 1, fmtR(sr), text_color=color.white, text_size=txtSz, bgcolor=bg)
+            table.cell(tbl, 4, r + 1, fmtR(ar), text_color=color.white, text_size=txtSz, bgcolor=bg)
+        else
+            for c = 0 to 4
+                table.cell(tbl, c, r + 1, "", text_size=txtSz, bgcolor=color.new(color.black, 90))
 
 if barstate.islast
     array<int> idxs = array.new_int()
@@ -555,7 +604,7 @@ if barstate.islast
         w = array.get(patW, i)
         l = array.get(patL, i)
         t = array.get(patT, i)
-        if (w + l) >= minTradesTbl or (logReport and (w + l + t) > 0)
+        if (w + l) >= minTradesTbl or showAllPats or (logReport and (w + l + t) > 0)
             array.push(idxs, i)
 
     int m = array.size(idxs)
@@ -581,37 +630,14 @@ if barstate.islast
         array<int> tblIdxs = array.new_int()
         for k = 0 to m - 1
             idx = array.get(idxs, k)
-            if (array.get(patW, idx) + array.get(patL, idx)) >= minTradesTbl
+            int w = array.get(patW, idx)
+            int l = array.get(patL, idx)
+            int t = array.get(patT, idx)
+            if showAllPats ? ((w + l + t) > 0) : ((w + l) >= minTradesTbl)
                 array.push(tblIdxs, idx)
 
-        int tm = array.size(tblIdxs)
-        table.cell(repTbl, 0, 0, "Pat(>=N)", text_color=color.white, text_size=txtSize, bgcolor=color.black)
-        table.cell(repTbl, 1, 0, "W/L/T",    text_color=color.white, text_size=txtSize, bgcolor=color.black)
-        table.cell(repTbl, 2, 0, "WR%",      text_color=color.white, text_size=txtSize, bgcolor=color.black)
-        table.cell(repTbl, 3, 0, "SumR",     text_color=color.white, text_size=txtSize, bgcolor=color.black)
-        table.cell(repTbl, 4, 0, "AvgR",     text_color=color.white, text_size=txtSize, bgcolor=color.black)
-
-        int rows = math.min(12, tm)
-        for r = 0 to 11
-            if r < rows
-                idx = array.get(tblIdxs, r)
-                w   = array.get(patW, idx)
-                l   = array.get(patL, idx)
-                t   = array.get(patT, idx)
-                tot = w + l + t
-                cl  = w + l
-                wr  = cl > 0 ? w * 100.0 / cl : 0.0
-                sr  = array.get(patSumR, idx)
-                ar  = tot > 0 ? sr / tot : 0.0
-                bg  = sr >= 0 ? color.new(color.teal, 70) : color.new(color.red, 70)
-                table.cell(repTbl, 0, r + 1, array.get(patNames, idx), text_color=color.white, text_size=txtSize, bgcolor=bg)
-                table.cell(repTbl, 1, r + 1, str.tostring(w) + "/" + str.tostring(l) + "/" + str.tostring(t), text_color=color.white, text_size=txtSize, bgcolor=bg)
-                table.cell(repTbl, 2, r + 1, str.tostring(wr, "#.#") + "%", text_color=color.white, text_size=txtSize, bgcolor=bg)
-                table.cell(repTbl, 3, r + 1, fmtR(sr), text_color=color.white, text_size=txtSize, bgcolor=bg)
-                table.cell(repTbl, 4, r + 1, fmtR(ar), text_color=color.white, text_size=txtSize, bgcolor=bg)
-            else
-                for c = 0 to 4
-                    table.cell(repTbl, c, r + 1, "", text_size=txtSize, bgcolor=color.new(color.black, 90))
+        fillPatTable(repTbl1, tblIdxs, 0,         "Pat 1-21",  txtSize)
+        fillPatTable(repTbl2, tblIdxs, HALF_ROWS, "Pat 22-42", txtSize)
 
     if logReport and not loggedOnce
         loggedOnce := true
