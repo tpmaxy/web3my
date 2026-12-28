@@ -1,0 +1,628 @@
+//@version=6
+indicator("Gold Patterns v5 (Adaptive WR + Regime Filter)", overlay=true, max_labels_count=400, max_boxes_count=300)
+
+// --- Настройки ---
+grpPat       = "Паттерны и режим рынка"
+skipWeekends = input.bool(true,  "Не торговать в выходные (Сб–Вс)", group=grpPat)
+useCandles   = input.bool(true,  "Свечные паттерны", group=grpPat)
+useStruct    = input.bool(true,  "Структурные / ценовые паттерны", group=grpPat)
+useHS        = input.bool(true,  "H&S / Inverse H&S", group=grpPat)
+useTrend     = input.bool(true,  "Фильтр по EMA", group=grpPat)
+useSlope     = input.bool(false, "Строгий наклон EMA", group=grpPat)
+emaLen       = input.int(50,     "Период EMA", minval=10, maxval=500, group=grpPat)
+useAdxFilter = input.bool(true,  "Фильтр силы тренда (ADX)", group=grpPat)
+adxLen       = input.int(14,     "Период ADX", minval=5, maxval=50, group=grpPat)
+minAdx       = input.float(18.0, "Мин. ADX", minval=5.0, maxval=60.0, step=1.0, group=grpPat)
+dojiRatio    = input.float(0.15, "Макс. тело Doji / диапазон", minval=0.01, maxval=0.6, step=0.01, group=grpPat)
+marBodyPct   = input.float(0.80, "Мин. тело / диапазон (MarL/MarS)", minval=0.5, maxval=0.99, step=0.01, group=grpPat)
+minRngAtr    = input.float(0.35, "Мин. диапазон свечи (x ATR)", minval=0.0, maxval=3.0, step=0.05, group=grpPat)
+
+grpWake      = "Реакция рынка"
+useReact     = input.bool(false, "Ждать реакцию перед входом", group=grpWake)
+reactBars    = input.int(2,     "Окно реакции (баров)", minval=1, maxval=10, group=grpWake)
+reactMinAtr  = input.float(0.10, "Мин. импульс реакции (x ATR)", minval=0.0, maxval=2.0, step=0.05, group=grpWake)
+requireBreak = input.bool(false, "Требовать пробой ext сигнальной свечи", group=grpWake)
+
+grpRisk      = "Риск / Симуляция (WR-фокус)"
+atrLen       = input.int(14,     "Период ATR", minval=2, maxval=100, group=grpRisk)
+slMult       = input.float(1.2,  "SL (x ATR)", minval=0.2, maxval=10.0, step=0.1, group=grpRisk)
+useFixedRR   = input.bool(true,  "Строго R:R от риска (иначе x ATR)", group=grpRisk)
+rrMult       = input.float(0.8,  "Целевой R:R (выше WR)", minval=0.2, maxval=10.0, step=0.1, group=grpRisk)
+tpMult       = input.float(1.0,  "TP (x ATR, если выкл. R:R)", minval=0.2, maxval=10.0, step=0.1, group=grpRisk)
+maxHold      = input.int(10,     "Макс. баров в сделке", minval=2, maxval=200, group=grpRisk)
+useBE        = input.bool(false, "Перевод в БУ (обычно снижает WR на XAU)", group=grpRisk)
+beTriggerR   = input.float(0.7,  "Триггер БУ (R)", minval=0.2, maxval=5.0, step=0.1, group=grpRisk)
+costR        = input.float(0.02, "Издержки на сделку (R)", minval=0.0, maxval=0.5, step=0.01, group=grpRisk)
+
+grpAdapt     = "Адаптивный отбор паттернов"
+adaptMode    = input.string("SumR>0", "Режим отбора", options=["Off", "SumR>0", "TopK_SumR", "WR_Bayes"], group=grpAdapt)
+topKCount    = input.int(12,     "Top-K паттернов (для TopK_SumR)", minval=3, maxval=42, group=grpAdapt)
+minSamples   = input.int(4,      "Мин. закрытых (W+L) для отбора", minval=1, maxval=50, group=grpAdapt)
+bayesWrMin   = input.float(0.54, "Порог сглаженного WR (WR_Bayes)", minval=0.3, maxval=0.9, step=0.02, group=grpAdapt)
+
+grpUi        = "Отображение и отчёт"
+showLabels    = input.bool(true,          "Показывать метки", group=grpUi)
+labelFontOpt  = input.string("Small",     "Размер меток", options=["Small", "Normal", "Large"], group=grpUi)
+showBoxes     = input.bool(true,          "Рисовать прямоугольники TP/SL", group=grpUi)
+boxAlpha      = input.int(78,             "Прозрачность зон (0-95)", minval=10, maxval=95, group=grpUi)
+showTable     = input.bool(true,          "Общая таблица", group=grpUi)
+showRepTbl    = input.bool(true,          "Таблицы по паттернам (2 шт.)", group=grpUi)
+showAllPats   = input.bool(false,         "Показывать только активные/сделочные", group=grpUi)
+tblFontOpt    = input.string("Small",     "Размер шрифта таблиц", options=["Small", "Normal", "Large", "Huge"], group=grpUi)
+sortBy        = input.string("SumR",      "Сортировка таблицы", options=["SumR", "WR%", "AvgR"], group=grpUi)
+logReport     = input.bool(true,          "Полный отчёт в Pine Logs", group=grpUi)
+
+fmtR(float val) =>
+    (val > 0 ? "+" : "") + str.tostring(val, "#.##")
+
+getTblFont(string opt) =>
+    opt == "Small" ? size.small : opt == "Large" ? size.large : opt == "Huge" ? size.huge : size.normal
+
+getLblSize(string opt) =>
+    opt == "Small" ? size.small : opt == "Large" ? size.large : size.normal
+
+txtSize = getTblFont(tblFontOpt)
+lblSize = getLblSize(labelFontOpt)
+
+// --- ADX (встроенный расчёт без ta.dmi зависимостей) ---
+calcAdx(int len) =>
+    upMove   = ta.change(high)
+    downMove = -ta.change(low)
+    plusDM   = (upMove > downMove and upMove > 0) ? upMove : 0.0
+    minusDM  = (downMove > upMove and downMove > 0) ? downMove : 0.0
+    trur     = ta.rma(ta.tr(true), len)
+    plusDI   = trur > 0 ? 100.0 * ta.rma(plusDM, len) / trur : 0.0
+    minusDI  = trur > 0 ? 100.0 * ta.rma(minusDM, len) / trur : 0.0
+    sumDI    = plusDI + minusDI
+    dx       = sumDI > 0 ? 100.0 * math.abs(plusDI - minusDI) / sumDI : 0.0
+    ta.rma(dx, len)
+
+adxVal   = calcAdx(adxLen)
+regimeOk = not useAdxFilter or (not na(adxVal) and adxVal >= minAdx)
+
+// --- Календарь ---
+barDow       = dayofweek(time, syminfo.timezone)
+isWeekend    = barDow == dayofweek.saturday or barDow == dayofweek.sunday
+tradingDayOk = not skipWeekends or not isWeekend
+
+// --- Базовые величины ---
+rng          = math.max(high - low, syminfo.mintick)
+body         = math.abs(close - open)
+upperW       = high - math.max(open, close)
+lowerW       = math.min(open, close) - low
+rng1         = math.max(high[1] - low[1], syminfo.mintick)
+body1        = math.abs(close[1] - open[1])
+rng2         = math.max(high[2] - low[2], syminfo.mintick)
+body2        = math.abs(close[2] - open[2])
+
+bull         = close > open
+bear         = close < open
+bull1        = close[1] > open[1]
+bear1        = close[1] < open[1]
+bull2        = close[2] > open[2]
+bear2        = close[2] < open[2]
+
+atr          = ta.atr(atrLen)
+emaVal       = ta.ema(close, emaLen)
+slopeUp      = not useSlope or (not na(emaVal) and emaVal > emaVal[1])
+slopeDown    = not useSlope or (not na(emaVal) and emaVal < emaVal[1])
+volOk        = not na(atr) and atr > 0 and rng >= atr * minRngAtr
+
+trendL       = (not useTrend or (not na(emaVal) and close > emaVal)) and slopeUp and volOk and regimeOk
+trendS       = (not useTrend or (not na(emaVal) and close < emaVal)) and slopeDown and volOk and regimeOk
+
+// --- Паттерны ---
+p_doji          = (body / rng) <= dojiRatio
+p_inside        = bar_index > 0 and high < high[1] and low > low[1]
+p_outside       = bar_index > 0 and high > high[1] and low < low[1]
+p_hammer        = lowerW >= body * 2.0 and upperW <= body * 0.7 and rng > atr * 0.45
+p_shootingStar  = upperW >= body * 2.0 and lowerW <= body * 0.7 and rng > atr * 0.45
+p_bullEngulf    = bar_index > 1 and bull and bear1 and close >= open[1] and open <= close[1]
+p_bearEngulf    = bar_index > 1 and bear and bull1 and close <= open[1] and open >= close[1]
+p_haramiBull    = bar_index > 1 and bull and bear1 and high < high[1] and low > low[1]
+p_haramiBear    = bar_index > 1 and bear and bull1 and high < high[1] and low > low[1]
+p_pinBull       = lowerW >= rng * 0.52 and bull
+p_pinBear       = upperW >= rng * 0.52 and bear
+p_marubozuBull  = bull and (body / rng) >= marBodyPct
+p_marubozuBear  = bear and (body / rng) >= marBodyPct
+p_tweezerBot    = bar_index > 1 and math.abs(low - low[1]) <= atr * 0.10 and bull and bear1
+p_tweezerTop    = bar_index > 1 and math.abs(high - high[1]) <= atr * 0.10 and bear and bull1
+p_morningStar   = bar_index > 2 and bear2 and (body1 / rng1) <= 0.38 and bull and close > (open[2] + close[2]) * 0.5
+p_eveningStar   = bar_index > 2 and bull2 and (body1 / rng1) <= 0.38 and bear and close < (open[2] + close[2]) * 0.5
+p_piercing      = bar_index > 1 and bear1 and bull and open < low[1] and close > (open[1] + close[1]) * 0.5 and close < open[1]
+p_darkCloud     = bar_index > 1 and bull1 and bear and open > high[1] and close < (open[1] + close[1]) * 0.5 and close > open[1]
+p_threeSoldiers = bar_index > 2 and bull and bull1 and bull2 and close > close[1] and close[1] > close[2] and (body / rng) >= 0.50
+p_threeCrows    = bar_index > 2 and bear and bear1 and bear2 and close < close[1] and close[1] < close[2] and (body / rng) >= 0.50
+
+hh20            = ta.highest(high[1], 20)
+ll20            = ta.lowest(low[1], 20)
+p_brkHigh       = close > hh20 and bull
+p_brkLow        = close < ll20 and bear
+p_sweepLow      = low < ll20 and close > ll20 and bull
+p_sweepHigh     = high > hh20 and close < hh20 and bear
+p_pullbackEmaL  = low <= emaVal and close > emaVal and bull and not na(emaVal)
+p_pullbackEmaS  = high >= emaVal and close < emaVal and bear and not na(emaVal)
+p_vRevBull      = bar_index > 2 and bear2 and bear1 and bull and close > high[1]
+p_vRevBear      = bar_index > 2 and bull2 and bull1 and bear and close < low[1]
+p_squeezeBrkL   = ta.lowest(atr, 10)[1] == atr[1] and close > high[1] and bull
+p_squeezeBrkS   = ta.lowest(atr, 10)[1] == atr[1] and close < low[1] and bear
+p_doubleBot     = bar_index > 12 and math.abs(ta.lowest(low, 6)[6] - low) <= atr * 0.40 and bull and close > high[1]
+p_doubleTop     = bar_index > 12 and math.abs(ta.highest(high, 6)[6] - high) <= atr * 0.40 and bear and close < low[1]
+p_gapUpL        = bar_index > 0 and open > high[1] and bull
+p_gapDnS        = bar_index > 0 and open < low[1] and bear
+p_fvgRejL       = bar_index > 2 and low > high[2] and close > open[1] and bull
+p_fvgRejS       = bar_index > 2 and high < low[2] and close < open[1] and bear
+
+hLeftL  = bar_index > 18 ? ta.lowest(low, 6)[12] : na
+hHeadL  = bar_index > 12 ? ta.lowest(low, 6)[6]  : na
+hRightL = bar_index > 7  ? ta.lowest(low, 6)[1]  : na
+p_invHS = useHS and not na(hLeftL) and not na(hHeadL) and not na(hRightL) and hHeadL < hLeftL and hHeadL < hRightL and math.abs(hLeftL - hRightL) <= atr * 1.2 and close > ta.highest(high, 6)[1] and bull
+
+hLeftH  = bar_index > 18 ? ta.highest(high, 6)[12] : na
+hHeadH  = bar_index > 12 ? ta.highest(high, 6)[6]  : na
+hRightH = bar_index > 7  ? ta.highest(high, 6)[1]  : na
+p_HS    = useHS and not na(hLeftH) and not na(hHeadH) and not na(hRightH) and hHeadH > hLeftH and hHeadH > hRightH and math.abs(hLeftH - hRightH) <= atr * 1.2 and close < ta.lowest(low, 6)[1] and bear
+
+var array<string> patNames = array.from(
+     "iHS", "HS",
+     "MStar", "BEng", "Hamm", "PinL", "IB_L", "DojiL", "TwB", "MarL", "HarL", "OutL", "Pierc", "3Sold",
+     "EStar", "SEng", "Star", "PinS", "IB_S", "DojiS", "TwT", "MarS", "HarS", "OutS", "DarkC", "3Crow",
+     "SwpL", "PbL", "VRevL", "SqzL", "BrkH", "DblB", "GapL", "FvgL",
+     "SwpS", "PbS", "VRevS", "SqzS", "BrkL", "DblT", "GapS", "FvgS"
+ )
+int nPat = array.size(patNames)
+
+var array<int>   patW    = array.new_int(nPat, 0)
+var array<int>   patL    = array.new_int(nPat, 0)
+var array<int>   patT    = array.new_int(nPat, 0)
+var array<float> patSumR = array.new_float(nPat, 0.0)
+var int blockedPat   = 0
+var int weekendSkips = 0
+
+// Ранг паттерна по текущему SumR (для TopK_SumR)
+getSumRrank(int targetIdx) =>
+    float targetVal = array.get(patSumR, targetIdx)
+    int rank = 0
+    for i = 0 to nPat - 1
+        if i != targetIdx and array.get(patSumR, i) > targetVal
+            rank += 1
+    rank
+
+isPatAllowed(int idx) =>
+    if idx < 0 or adaptMode == "Off"
+        true
+    else
+        w  = array.get(patW, idx)
+        l  = array.get(patL, idx)
+        cl = w + l
+        sr = array.get(patSumR, idx)
+        if adaptMode == "SumR>0"
+            not (cl >= minSamples and sr < 0.0)
+        else if adaptMode == "TopK_SumR"
+            cl < minSamples or getSumRrank(idx) < topKCount
+        else // WR_Bayes (сглаживание Beta(3,3) -> 0.50 при малом N)
+            if cl < minSamples
+                true
+            else
+                bayesWr = (w + 3.0) / (cl + 6.0)
+                bayesWr >= bayesWrMin and sr >= -0.5
+
+int    sigDir = 0
+int    sigIdx = -1
+string sigTag = ""
+
+if useHS and trendL and p_invHS
+    sigDir := 1, sigIdx := 0
+else if useHS and trendS and p_HS
+    sigDir := -1, sigIdx := 1
+
+if sigDir == 0 and useStruct and trendL
+    if p_fvgRejL
+        sigDir := 1, sigIdx := 33
+    else if p_sweepLow
+        sigDir := 1, sigIdx := 26
+    else if p_doubleBot
+        sigDir := 1, sigIdx := 31
+    else if p_gapUpL
+        sigDir := 1, sigIdx := 32
+    else if p_pullbackEmaL
+        sigDir := 1, sigIdx := 27
+    else if p_vRevBull
+        sigDir := 1, sigIdx := 28
+    else if p_squeezeBrkL
+        sigDir := 1, sigIdx := 29
+    else if p_brkHigh
+        sigDir := 1, sigIdx := 30
+
+if sigDir == 0 and useStruct and trendS
+    if p_fvgRejS
+        sigDir := -1, sigIdx := 41
+    else if p_sweepHigh
+        sigDir := -1, sigIdx := 34
+    else if p_doubleTop
+        sigDir := -1, sigIdx := 39
+    else if p_gapDnS
+        sigDir := -1, sigIdx := 40
+    else if p_pullbackEmaS
+        sigDir := -1, sigIdx := 35
+    else if p_vRevBear
+        sigDir := -1, sigIdx := 36
+    else if p_squeezeBrkS
+        sigDir := -1, sigIdx := 37
+    else if p_brkLow
+        sigDir := -1, sigIdx := 38
+
+if sigDir == 0 and useCandles and trendL
+    if p_morningStar
+        sigDir := 1, sigIdx := 2
+    else if p_threeSoldiers
+        sigDir := 1, sigIdx := 13
+    else if p_piercing
+        sigDir := 1, sigIdx := 12
+    else if p_bullEngulf
+        sigDir := 1, sigIdx := 3
+    else if p_hammer
+        sigDir := 1, sigIdx := 4
+    else if p_pinBull
+        sigDir := 1, sigIdx := 5
+    else if p_inside and bull
+        sigDir := 1, sigIdx := 6
+    else if p_doji and bull
+        sigDir := 1, sigIdx := 7
+    else if p_tweezerBot
+        sigDir := 1, sigIdx := 8
+    else if p_marubozuBull
+        sigDir := 1, sigIdx := 9
+    else if p_haramiBull
+        sigDir := 1, sigIdx := 10
+    else if p_outside and bull
+        sigDir := 1, sigIdx := 11
+
+if sigDir == 0 and useCandles and trendS
+    if p_eveningStar
+        sigDir := -1, sigIdx := 14
+    else if p_threeCrows
+        sigDir := -1, sigIdx := 25
+    else if p_darkCloud
+        sigDir := -1, sigIdx := 24
+    else if p_bearEngulf
+        sigDir := -1, sigIdx := 15
+    else if p_shootingStar
+        sigDir := -1, sigIdx := 16
+    else if p_pinBear
+        sigDir := -1, sigIdx := 17
+    else if p_inside and bear
+        sigDir := -1, sigIdx := 18
+    else if p_doji and bear
+        sigDir := -1, sigIdx := 19
+    else if p_tweezerTop
+        sigDir := -1, sigIdx := 20
+    else if p_marubozuBear
+        sigDir := -1, sigIdx := 21
+    else if p_haramiBear
+        sigDir := -1, sigIdx := 22
+    else if p_outside and bear
+        sigDir := -1, sigIdx := 23
+
+if sigIdx >= 0 and not tradingDayOk
+    weekendSkips += 1
+    sigDir := 0
+    sigIdx := -1
+else if sigIdx >= 0 and not isPatAllowed(sigIdx)
+    blockedPat += 1
+    sigDir := 0
+    sigIdx := -1
+
+if sigIdx >= 0
+    sigTag := array.get(patNames, sigIdx)
+
+// --- Симуляция ---
+var int    pendDir      = 0
+var int    pendPatIdx   = -1
+var string pendTag      = ""
+var float  pendRefPx    = na
+var float  pendHigh     = na
+var float  pendLow      = na
+var float  pendAtr      = na
+var int    pendStartIdx = 0
+var int    skippedReact = 0
+
+var int    posDir       = 0
+var int    posPatIdx    = -1
+var float  entryPx      = na
+var float  slPx         = na
+var float  tpPx         = na
+var float  riskDist     = na
+var int    entryIdx     = 0
+var bool   beActive     = false
+var box    tpBox        = na
+var box    slBox        = na
+
+var int    wins         = 0
+var int    losses       = 0
+var int    timeouts     = 0
+var int    longTrades   = 0
+var int    shortTrades  = 0
+var float  sumR         = 0.0
+var float  sumWinR      = 0.0
+var float  sumLossR     = 0.0
+var float  sumTimeR     = 0.0
+
+recordPat(int idx, string outcome, float rVal) =>
+    if idx >= 0
+        if outcome == "W"
+            array.set(patW, idx, array.get(patW, idx) + 1)
+        else if outcome == "L"
+            array.set(patL, idx, array.get(patL, idx) + 1)
+        else
+            array.set(patT, idx, array.get(patT, idx) + 1)
+        array.set(patSumR, idx, array.get(patSumR, idx) + rVal)
+
+finalizeBoxes(box tBox, box sBox, int endBar, string status, int alpha) =>
+    if not na(tBox)
+        box.set_right(tBox, endBar)
+        box.set_bgcolor(tBox, status == "W" ? color.new(color.teal, math.max(30, alpha - 25)) : color.new(color.teal, alpha))
+    if not na(sBox)
+        box.set_right(sBox, endBar)
+        box.set_bgcolor(sBox, status == "L" ? color.new(color.red, math.max(30, alpha - 25)) : color.new(color.red, alpha))
+
+if posDir != 0
+    if useBE and not beActive and not na(riskDist) and riskDist > 0
+        reachedBE = posDir == 1 ? (high >= entryPx + riskDist * beTriggerR) : (low <= entryPx - riskDist * beTriggerR)
+        if reachedBE
+            beActive := true
+            slPx     := entryPx
+            if not na(slBox)
+                if posDir == 1
+                    box.set_top(slBox, slPx)
+                else
+                    box.set_bottom(slBox, slPx)
+
+    hitTp = posDir == 1 ? high >= tpPx : low <= tpPx
+    hitSl = posDir == 1 ? low  <= slPx : high >= slPx
+    held  = bar_index - entryIdx
+
+    if hitSl
+        rSl  = beActive ? 0.0 : -1.0
+        rNet = rSl - costR
+        if beActive
+            timeouts += 1
+            sumTimeR += rNet
+            recordPat(posPatIdx, "T", rNet)
+            finalizeBoxes(tpBox, slBox, bar_index, "T", boxAlpha)
+        else
+            losses   += 1
+            sumLossR += rNet
+            recordPat(posPatIdx, "L", rNet)
+            finalizeBoxes(tpBox, slBox, bar_index, "L", boxAlpha)
+        sumR      += rNet
+        posDir    := 0
+        posPatIdx := -1
+        beActive  := false
+        tpBox     := na
+        slBox     := na
+    else if hitTp
+        rWin      = not na(riskDist) and riskDist > 0 ? math.abs(tpPx - entryPx) / riskDist : rrMult
+        rNet      = rWin - costR
+        wins     += 1
+        sumWinR  += rNet
+        sumR     += rNet
+        recordPat(posPatIdx, "W", rNet)
+        finalizeBoxes(tpBox, slBox, bar_index, "W", boxAlpha)
+        posDir    := 0
+        posPatIdx := -1
+        beActive  := false
+        tpBox     := na
+        slBox     := na
+    else if held >= maxHold
+        denom     = not na(riskDist) and riskDist > 0 ? riskDist : syminfo.mintick
+        rNow      = posDir == 1 ? (close - entryPx) / denom : (entryPx - close) / denom
+        rNet      = rNow - costR
+        timeouts += 1
+        sumTimeR += rNet
+        sumR     += rNet
+        recordPat(posPatIdx, "T", rNet)
+        finalizeBoxes(tpBox, slBox, bar_index, "T", boxAlpha)
+        posDir    := 0
+        posPatIdx := -1
+        beActive  := false
+        tpBox     := na
+        slBox     := na
+    else if showBoxes
+        if not na(tpBox)
+            box.set_right(tpBox, bar_index)
+        if not na(slBox)
+            box.set_right(slBox, bar_index)
+
+int    openDir    = 0
+int    openPatIdx = -1
+string openTag    = ""
+float  openAtr    = na
+
+if posDir == 0 and pendDir != 0
+    if not tradingDayOk
+        pendDir := 0
+    else
+        age   = bar_index - pendStartIdx
+        impOk = pendDir == 1 ? (close >= pendRefPx + pendAtr * reactMinAtr) : (close <= pendRefPx - pendAtr * reactMinAtr)
+        brkOk = not requireBreak or (pendDir == 1 ? (high > pendHigh) : (low < pendLow))
+        if impOk and brkOk
+            openDir    := pendDir
+            openPatIdx := pendPatIdx
+            openTag    := pendTag
+            openAtr    := pendAtr
+            pendDir    := 0
+        else if age >= reactBars
+            skippedReact += 1
+            pendDir      := 0
+
+if posDir == 0 and pendDir == 0 and sigDir != 0 and sigIdx >= 0 and not na(atr) and atr > 0 and tradingDayOk
+    if useReact
+        pendDir      := sigDir
+        pendPatIdx   := sigIdx
+        pendTag      := sigTag
+        pendRefPx    := close
+        pendHigh     := high
+        pendLow      := low
+        pendAtr      := atr
+        pendStartIdx := bar_index
+    else
+        openDir    := sigDir
+        openPatIdx := sigIdx
+        openTag    := sigTag
+        openAtr    := atr
+
+if posDir == 0 and openDir != 0 and not na(openAtr) and openAtr > 0 and tradingDayOk
+    posDir    := openDir
+    posPatIdx := openPatIdx
+    entryPx   := close
+    entryIdx  := bar_index
+    beActive  := false
+    riskDist  := openAtr * slMult
+    tpDist     = useFixedRR ? riskDist * rrMult : openAtr * tpMult
+    slPx      := openDir == 1 ? close - riskDist : close + riskDist
+    tpPx      := openDir == 1 ? close + tpDist   : close - tpDist
+
+    if openDir == 1
+        longTrades += 1
+    else
+        shortTrades += 1
+
+    if showLabels
+        label.new(bar_index, openDir == 1 ? low : high, openTag,
+             style = openDir == 1 ? label.style_label_up : label.style_label_down,
+             size = lblSize, color = openDir == 1 ? color.teal : color.orange, textcolor = color.white)
+
+    if showBoxes
+        tpBox := box.new(bar_index, openDir == 1 ? tpPx : entryPx, bar_index, openDir == 1 ? entryPx : tpPx,
+             bgcolor = color.new(color.teal, boxAlpha), border_color = color.new(color.teal, 20), border_width = 1)
+        slBox := box.new(bar_index, openDir == 1 ? entryPx : slPx, bar_index, openDir == 1 ? slPx : entryPx,
+             bgcolor = color.new(color.red, boxAlpha), border_color = color.new(color.red, 20), border_width = 1)
+
+plot(useTrend ? emaVal : na, "EMA", color=color.new(color.blue, 35), linewidth=2)
+
+// --- Общая таблица ---
+var table statTbl = table.new(position.top_right, 2, 12, border_width=1)
+if showTable and barstate.islast
+    closed   = wins + losses
+    total    = closed + timeouts
+    wr       = closed > 0 ? wins * 100.0 / closed : 0.0
+    avgR     = total > 0 ? sumR / total : 0.0
+    avgWinR  = wins > 0 ? sumWinR / wins : 0.0
+    avgLossR = losses > 0 ? sumLossR / losses : 0.0
+
+    table.cell(statTbl, 0, 0, "Метрика",    text_color=color.white, text_size=txtSize, bgcolor=color.black)
+    table.cell(statTbl, 1, 0, "Значение",   text_color=color.white, text_size=txtSize, bgcolor=color.black)
+    table.cell(statTbl, 0, 1, "W / L / T",  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 1, str.tostring(wins) + "/" + str.tostring(losses) + "/" + str.tostring(timeouts), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 2, "L / S",      text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 2, str.tostring(longTrades) + "/" + str.tostring(shortTrades), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 3, "Skip React", text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 3, str.tostring(skippedReact), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 4, "Blocked",    text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 4, str.tostring(blockedPat), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 5, "Wknd Skip",  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 5, str.tostring(weekendSkips), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 6, "Win Rate",   text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 6, str.tostring(wr, "#.#") + "%", text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 7, "Avg Win R",  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 7, fmtR(avgWinR), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 8, "Avg Loss R", text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 8, fmtR(avgLossR), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 9, "Timeout R",  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 9, fmtR(sumTimeR), text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 10, "Sum R",     text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 10, fmtR(sumR),  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 0, 11, "Avg R",     text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+    table.cell(statTbl, 1, 11, fmtR(avgR),  text_color=color.white, text_size=txtSize, bgcolor=color.new(color.black, 25))
+
+// --- 2 таблицы паттернов + Pine Logs ---
+int HALF_ROWS = 21
+var table repTbl1 = table.new(position.bottom_left,  5, HALF_ROWS + 1, border_width=1)
+var table repTbl2 = table.new(position.bottom_right, 5, HALF_ROWS + 1, border_width=1)
+var bool loggedOnce = false
+
+fillPatTable(table tbl, array<int> src, int startIdx, string hdrPat, string txtSz) =>
+    table.cell(tbl, 0, 0, hdrPat,  text_color=color.white, text_size=txtSz, bgcolor=color.black)
+    table.cell(tbl, 1, 0, "W/L/T", text_color=color.white, text_size=txtSz, bgcolor=color.black)
+    table.cell(tbl, 2, 0, "WR%",   text_color=color.white, text_size=txtSz, bgcolor=color.black)
+    table.cell(tbl, 3, 0, "SumR",  text_color=color.white, text_size=txtSz, bgcolor=color.black)
+    table.cell(tbl, 4, 0, "AvgR",  text_color=color.white, text_size=txtSz, bgcolor=color.black)
+    int nSrc = array.size(src)
+    for r = 0 to HALF_ROWS - 1
+        int pos = startIdx + r
+        if pos < nSrc
+            int idx = array.get(src, pos)
+            int w   = array.get(patW, idx)
+            int l   = array.get(patL, idx)
+            int t   = array.get(patT, idx)
+            int tot = w + l + t
+            int cl  = w + l
+            float wr = cl > 0 ? w * 100.0 / cl : 0.0
+            float sr = array.get(patSumR, idx)
+            float ar = tot > 0 ? sr / tot : 0.0
+            color bg = sr >= 0 ? color.new(color.teal, 70) : color.new(color.red, 70)
+            table.cell(tbl, 0, r + 1, array.get(patNames, idx), text_color=color.white, text_size=txtSz, bgcolor=bg)
+            table.cell(tbl, 1, r + 1, str.tostring(w) + "/" + str.tostring(l) + "/" + str.tostring(t), text_color=color.white, text_size=txtSz, bgcolor=bg)
+            table.cell(tbl, 2, r + 1, str.tostring(wr, "#.#") + "%", text_color=color.white, text_size=txtSz, bgcolor=bg)
+            table.cell(tbl, 3, r + 1, fmtR(sr), text_color=color.white, text_size=txtSz, bgcolor=bg)
+            table.cell(tbl, 4, r + 1, fmtR(ar), text_color=color.white, text_size=txtSz, bgcolor=bg)
+        else
+            for c = 0 to 4
+                table.cell(tbl, c, r + 1, "", text_size=txtSz, bgcolor=color.new(color.black, 90))
+
+if barstate.islast
+    array<int> idxs = array.new_int()
+    for i = 0 to nPat - 1
+        w = array.get(patW, i)
+        l = array.get(patL, i)
+        t = array.get(patT, i)
+        if (w + l + t) > 0 or not showAllPats
+            array.push(idxs, i)
+
+    int m = array.size(idxs)
+    if m > 1
+        for a = 0 to m - 2
+            for b = a + 1 to m - 1
+                ia = array.get(idxs, a)
+                ib = array.get(idxs, b)
+                wa = array.get(patW, ia), la = array.get(patL, ia), ta = array.get(patT, ia)
+                wb = array.get(patW, ib), lb = array.get(patL, ib), tb = array.get(patT, ib)
+                cla = wa + la, clb = wb + lb
+                wra = cla > 0 ? wa * 100.0 / cla : 0.0
+                wrb = clb > 0 ? wb * 100.0 / clb : 0.0
+                ara = (cla + ta) > 0 ? array.get(patSumR, ia) / (cla + ta) : 0.0
+                arb = (clb + tb) > 0 ? array.get(patSumR, ib) / (clb + tb) : 0.0
+                keyA = sortBy == "WR%" ? wra : (sortBy == "AvgR" ? ara : array.get(patSumR, ia))
+                keyB = sortBy == "WR%" ? wrb : (sortBy == "AvgR" ? arb : array.get(patSumR, ib))
+                if keyB > keyA
+                    array.set(idxs, a, ib)
+                    array.set(idxs, b, ia)
+
+    if showRepTbl
+        array<int> tblIdxs = array.new_int()
+        for k = 0 to m - 1
+            idx = array.get(idxs, k)
+            int w = array.get(patW, idx)
+            int l = array.get(patL, idx)
+            int t = array.get(patT, idx)
+            if (w + l + t) > 0 or not showAllPats
+                array.push(tblIdxs, idx)
+        fillPatTable(repTbl1, tblIdxs, 0,         "Pat 1-21",  txtSize)
+        fillPatTable(repTbl2, tblIdxs, HALF_ROWS, "Pat 22-42", txtSize)
+
+    if logReport and not loggedOnce
+        loggedOnce := true
+        log.info("Pat,W,L,T,Closed,WR%,SumR,AvgR")
+        for k = 0 to m - 1
+            idx = array.get(idxs, k)
+            w   = array.get(patW, idx)
+            l   = array.get(patL, idx)
+            t   = array.get(patT, idx)
+            tot = w + l + t
+            cl  = w + l
+            wr  = cl > 0 ? w * 100.0 / cl : 0.0
+            sr  = array.get(patSumR, idx)
+            ar  = tot > 0 ? sr / tot : 0.0
+            if tot > 0
+                log.info(array.get(patNames, idx) + "," + str.tostring(w) + "," + str.tostring(l) + "," + str.tostring(t) + "," + str.tostring(cl) + "," + str.tostring(wr, "#.#") + "," + str.tostring(sr, "#.##") + "," + str.tostring(ar, "#.##"))
