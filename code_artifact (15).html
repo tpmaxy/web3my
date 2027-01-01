@@ -1,0 +1,1453 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Беспрерывный поток букв из звуков (печатание + шаги)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Стилизация ползунков */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: #1e293b;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: #38bdf8;
+      border: 2px solid #0f172a;
+      margin-top: -6px;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.5);
+    }
+    /* Эффект тёмного стекла */
+    .glass-card {
+      background: rgba(15, 23, 42, 0.84);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    /* Плавное появление символов в живой ленте */
+    @keyframes popIn {
+      0% { transform: scale(0.65) translateY(6px); opacity: 0.2; }
+      100% { transform: scale(1) translateY(0); opacity: 1; }
+    }
+    .stream-char {
+      display: inline-block;
+      animation: popIn 0.16s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-sky-500/30 selection:text-sky-200">
+  <div class="max-w-7xl mx-auto px-3 sm:px-5 py-5 sm:py-7 space-y-5">
+
+    <!-- Верхняя шапка с быстрыми пресетами и запуском -->
+    <header class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 glass-card rounded-2xl p-4 sm:p-5">
+      <div class="space-y-1">
+        <div class="flex items-center gap-2.5">
+          <span id="statusDot" class="inline-block w-3 h-3 rounded-full bg-slate-500 transition-colors"></span>
+          <h1 class="text-lg sm:text-2xl font-bold tracking-tight text-white">
+            Беспрерывный поток букв из звуков
+          </h1>
+        </div>
+        <p id="statusText" class="text-xs sm:text-sm text-slate-400">
+          Печатание (ВЧ 1500–8000 Гц) + шаги (НЧ 45–300 Гц) + непрерывный поток от любого фона и RMS.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="presetTypingStepsBtn" type="button" class="px-3.5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/50 transition">
+          ⌨️+👣 Печать и шаги (беспрестанно)
+        </button>
+        <button id="presetTurboBtn" type="button" class="px-3.5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/50 transition">
+          ⚡ Ультра-турбо (30 мс)
+        </button>
+        <button id="presetImpulseBtn" type="button" class="px-3.5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/50 transition">
+          🪑 Только импульсы
+        </button>
+        <button id="toggleDemoBtn" type="button" class="px-3.5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-400/50 transition">
+          🧪 Демо-симуляция
+        </button>
+        <button id="toggleMicBtn" type="button" class="px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 transition shadow-lg shadow-sky-500/20 flex items-center gap-2">
+          <span id="toggleMicIcon">🎙️</span>
+          <span id="toggleMicLabel">Запустить микрофон</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Сообщения / уведомления -->
+    <div id="messageBox" class="hidden rounded-xl border px-4 py-3 text-sm flex items-start justify-between gap-3 bg-sky-950/80 border-sky-500/50 text-sky-200">
+      <span id="messageText"></span>
+      <button id="closeMessageBtn" type="button" class="text-xs font-mono opacity-80 hover:opacity-100">✕</button>
+    </div>
+
+    <!-- Живой экран потока (крупная бегущая лента букв) -->
+    <section class="glass-card rounded-2xl p-4 space-y-2.5 border border-sky-500/25">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-xs sm:text-sm font-semibold text-white">📺 Живой экран потока</span>
+          <span id="liveRateBadge" class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            0 букв/сек
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-[11px] font-mono">
+          <span class="flex items-center gap-1.5 text-sky-300">
+            <span class="w-2 h-2 rounded-full bg-sky-400"></span>Клавиши (ВЧ)
+          </span>
+          <span class="flex items-center gap-1.5 text-amber-300">
+            <span class="w-2 h-2 rounded-full bg-amber-400"></span>Шаги (НЧ)
+          </span>
+          <span class="flex items-center gap-1.5 text-emerald-300">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>Поток / фон
+          </span>
+        </div>
+      </div>
+
+      <div id="liveStreamRibbon" class="w-full min-h-[58px] max-h-[96px] overflow-hidden rounded-xl bg-slate-950/90 border border-slate-800/90 px-3.5 py-2.5 font-mono text-xl sm:text-2xl font-bold tracking-wider flex flex-wrap items-center gap-x-1 gap-y-0.5 content-start">
+        <span class="text-slate-600 text-sm font-normal">Запустите микрофон или «🧪 Демо-симуляция», чтобы видеть беспрерывный поток букв...</span>
+      </div>
+    </section>
+
+    <!-- Основная сетка: настройки слева, карточки/график/логи справа -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+      <!-- Левая панель: управление и детекторы -->
+      <section class="lg:col-span-5 glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+        <h2 class="text-base font-semibold text-white">Настройки потока и детекторов</h2>
+
+        <!-- Главный переключатель беспрестанного потока -->
+        <div class="rounded-xl bg-emerald-950/40 border border-emerald-500/35 p-3.5 space-y-3">
+          <label class="flex items-center justify-between gap-2 cursor-pointer">
+            <span class="flex items-center gap-2 text-xs sm:text-sm font-semibold text-emerald-200">
+              <input id="continuousToggle" type="checkbox" checked class="accent-emerald-400 w-4 h-4 rounded" />
+              <span>🌊 Беспрестанный поток (Continuous)</span>
+            </span>
+            <span id="streamIntervalValue" class="font-mono text-xs text-emerald-300 font-bold">110 мс</span>
+          </label>
+          <div class="space-y-1">
+            <input id="streamIntervalRange" type="range" min="30" max="500" step="10" value="110" class="w-full" />
+            <div class="flex justify-between text-[10px] font-mono text-slate-400">
+              <span>30 мс (турбо)</span>
+              <span>110 мс</span>
+              <span>500 мс (плавно)</span>
+            </div>
+          </div>
+          <label class="flex items-center gap-2 text-[11px] text-emerald-100/90 cursor-pointer">
+            <input id="dynamicSpeedToggle" type="checkbox" checked class="accent-emerald-400 rounded" />
+            <span>Ускорять поток при печати и шагах (от громкости RMS)</span>
+          </label>
+        </div>
+
+        <!-- Выбор микрофона и алфавита для живой ленты -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="space-y-1">
+            <label for="micSelect" class="block text-xs font-medium text-slate-300">Микрофон</label>
+            <select id="micSelect" class="w-full rounded-xl bg-slate-900 border border-slate-700/80 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-400">
+              <option value="">По умолчанию</option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <label for="ribbonLangSelect" class="block text-xs font-medium text-slate-300">Лента сверху</label>
+            <select id="ribbonLangSelect" class="w-full rounded-xl bg-slate-900 border border-slate-700/80 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-400">
+              <option value="all">Все 4 алфавита</option>
+              <option value="ru">Славянский (А–Я)</option>
+              <option value="en">Английский (A–Z)</option>
+              <option value="jp">Японский (かな/カナ)</option>
+              <option value="ar">Арабский (ا–ي)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Раздельные детекторы: клавиши, шаги, фон -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <label class="flex items-center gap-2 rounded-xl bg-sky-950/40 border border-sky-500/35 px-2.5 py-2 text-xs text-sky-200 cursor-pointer">
+            <input id="detectKeysToggle" type="checkbox" checked class="accent-sky-400 rounded" />
+            <span>⌨️ Клавиши</span>
+          </label>
+          <label class="flex items-center gap-2 rounded-xl bg-amber-950/40 border border-amber-500/35 px-2.5 py-2 text-xs text-amber-200 cursor-pointer">
+            <input id="detectStepsToggle" type="checkbox" checked class="accent-amber-400 rounded" />
+            <span>👣 Шаги</span>
+          </label>
+          <label class="flex items-center gap-2 rounded-xl bg-emerald-950/40 border border-emerald-500/35 px-2.5 py-2 text-xs text-emerald-200 cursor-pointer">
+            <input id="detectBgToggle" type="checkbox" checked class="accent-emerald-400 rounded" />
+            <span>🌊 Фон</span>
+          </label>
+        </div>
+
+        <!-- Полосы чувствительности -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <label for="keyThreshRange" class="font-medium text-sky-300">Порог клавиш (ВЧ)</label>
+              <span id="keyThreshValue" class="font-mono text-sky-400 font-semibold">26%</span>
+            </div>
+            <input id="keyThreshRange" type="range" min="5" max="90" step="1" value="26" class="w-full" />
+          </div>
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <label for="lfThresholdRange" class="font-medium text-amber-300">Порог шагов (НЧ)</label>
+              <span id="lfThresholdValue" class="font-mono text-amber-300 font-semibold">24%</span>
+            </div>
+            <input id="lfThresholdRange" type="range" min="1" max="95" step="1" value="24" class="w-full" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <label for="gainRange" class="font-medium text-slate-300">Усиление Gain</label>
+              <span id="gainValue" class="font-mono text-sky-400 font-semibold">18.0×</span>
+            </div>
+            <input id="gainRange" type="range" min="1" max="40" step="0.5" value="18" class="w-full" />
+          </div>
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <label for="cooldownRange" class="font-medium text-slate-300">Cooldown импульсов</label>
+              <span id="cooldownValue" class="font-mono text-slate-300 font-semibold">90 мс</span>
+            </div>
+            <input id="cooldownRange" type="range" min="20" max="1000" step="10" value="90" class="w-full" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <label for="cutoffRange" class="font-medium text-slate-300">Срез НЧ (Lowpass)</label>
+              <span id="cutoffValue" class="font-mono text-amber-300 font-semibold">300 Гц</span>
+            </div>
+            <input id="cutoffRange" type="range" min="80" max="1200" step="10" value="300" class="w-full" />
+          </div>
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <label for="gateRange" class="font-medium text-slate-300">Noise Gate (RMS)</label>
+              <span id="gateValue" class="font-mono text-emerald-400 font-semibold">0.002</span>
+            </div>
+            <input id="gateRange" type="range" min="0" max="0.2" step="0.001" value="0.002" class="w-full" />
+          </div>
+        </div>
+
+        <!-- Источник букв и разделитель -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="space-y-1">
+            <label for="letterSource" class="block text-xs font-medium text-slate-300">Алгоритм выбора букв</label>
+            <select id="letterSource" class="w-full rounded-xl bg-slate-900 border border-slate-700/80 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-400">
+              <option value="audio">От звука (LF/ВЧ/спектр)</option>
+              <option value="spectrum">Области спектра (НЧ/СЧ/ВЧ)</option>
+              <option value="deck">Колода без повторов</option>
+              <option value="sequential">По порядку</option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <label for="separatorSelect" class="block text-xs font-medium text-slate-300">Разделитель потока</label>
+            <select id="separatorSelect" class="w-full rounded-xl bg-slate-900 border border-slate-700/80 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-400">
+              <option value=" | "> | (вертикальная черта)</option>
+              <option value=" · "> · (точка)</option>
+              <option value=" "> пробел</option>
+              <option value=""> слитно</option>
+              <option value="&#10;"> новая строка</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Звуковой отклик (по умолчанию выключен) -->
+        <div class="rounded-xl bg-slate-900/70 border border-slate-800 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex items-center gap-2 text-xs font-medium text-slate-200 cursor-pointer">
+              <input id="soundGenToggle" type="checkbox" class="accent-emerald-400 rounded" />
+              <span>🔊 Звуковой отклик (выкл по умолч.)</span>
+            </label>
+            <select id="soundPresetSelect" class="rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-emerald-400">
+              <option value="key">⌨️ Клик клавиши</option>
+              <option value="step">👣 Шаг</option>
+              <option value="chord">🎵 Аккорд</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-3">
+            <span class="text-[11px] text-slate-400 shrink-0">Громкость:</span>
+            <input id="soundVolumeRange" type="range" min="0" max="100" step="5" value="20" class="w-full" />
+            <span id="soundVolumeValue" class="font-mono text-[11px] text-emerald-300 w-9 text-right">20%</span>
+          </div>
+        </div>
+
+        <!-- Индикаторы уровней НЧ / ВЧ / RMS -->
+        <div class="space-y-2 pt-1">
+          <div class="flex items-center justify-between text-[11px] font-mono">
+            <span class="text-sky-300">⌨️ ВЧ (1.5–8 кГц)</span>
+            <span id="hfText" class="text-sky-200">0%</span>
+          </div>
+          <div class="h-2 w-full rounded-full bg-slate-900 overflow-hidden border border-slate-800">
+            <div id="hfBar" class="h-full w-0 bg-sky-400 transition-[width] duration-75"></div>
+          </div>
+
+          <div class="flex items-center justify-between text-[11px] font-mono">
+            <span class="text-amber-300">👣 НЧ (45–300 Гц)</span>
+            <span id="lfText" class="text-amber-200">0%</span>
+          </div>
+          <div class="relative h-2 w-full rounded-full bg-slate-900 overflow-hidden border border-slate-800">
+            <div id="lfBar" class="h-full w-0 bg-amber-400 transition-[width] duration-75"></div>
+            <div id="gateMarker" class="absolute top-0 bottom-0 w-0.5 bg-white" style="left: 24%;"></div>
+          </div>
+
+          <div class="flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span id="rmsText">RMS: 0.000</span>
+            <span id="freqText">Пик: — Гц</span>
+          </div>
+        </div>
+
+        <!-- Ручные кнопки -->
+        <div class="grid grid-cols-3 gap-2 pt-1">
+          <button id="testKeyBtn" type="button" class="px-2 py-2.5 rounded-xl text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 border border-sky-400/35 transition">
+            ⌨️ Тест клавиши
+          </button>
+          <button id="testStepBtn" type="button" class="px-2 py-2.5 rounded-xl text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/35 transition">
+            👣 Тест шага
+          </button>
+          <button id="clearBtn" type="button" class="px-2 py-2.5 rounded-xl text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-500/35 transition">
+            🗑 Очистить
+          </button>
+        </div>
+      </section>
+
+      <!-- Правая панель: 4 алфавита, график, 2 столбца вывода -->
+      <section class="lg:col-span-7 space-y-5">
+
+        <!-- 4 карточки алфавитов -->
+        <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="sourceBadge" class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+                ОЖИДАНИЕ
+              </span>
+              <span id="totalEventsBadge" class="text-xs font-mono text-slate-400">Всего букв: 0</span>
+              <span id="keyCountBadge" class="text-xs font-mono text-sky-300">⌨️ 0</span>
+              <span id="stepCountBadge" class="text-xs font-mono text-amber-300">👣 0</span>
+            </div>
+            <button id="resetDecksBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+              🔄 Сброс циклов
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="rounded-2xl bg-slate-950 border border-sky-400/35 p-3 flex flex-col items-center justify-between gap-1">
+              <span class="text-[11px] font-medium text-sky-300">Японский (かな/カナ)</span>
+              <div id="letterJp" class="font-mono text-3xl sm:text-4xl font-bold text-white leading-none py-1">—</div>
+              <span id="cycleJp" class="text-[10px] font-mono text-slate-400">цикл 1 · 0/0</span>
+            </div>
+            <div class="rounded-2xl bg-slate-950 border border-emerald-400/35 p-3 flex flex-col items-center justify-between gap-1">
+              <span class="text-[11px] font-medium text-emerald-300">Английский (A–Z)</span>
+              <div id="letterEn" class="font-mono text-3xl sm:text-4xl font-bold text-white leading-none py-1">—</div>
+              <span id="cycleEn" class="text-[10px] font-mono text-slate-400">цикл 1 · 0/26</span>
+            </div>
+            <div class="rounded-2xl bg-slate-950 border border-amber-400/35 p-3 flex flex-col items-center justify-between gap-1">
+              <span class="text-[11px] font-medium text-amber-300">Славянский (А–Я)</span>
+              <div id="letterRu" class="font-mono text-3xl sm:text-4xl font-bold text-white leading-none py-1">—</div>
+              <span id="cycleRu" class="text-[10px] font-mono text-slate-400">цикл 1 · 0/32</span>
+            </div>
+            <div class="rounded-2xl bg-slate-950 border border-purple-400/35 p-3 flex flex-col items-center justify-between gap-1">
+              <span class="text-[11px] font-medium text-purple-300">Арабский (ا–ي)</span>
+              <div id="letterAr" dir="rtl" class="font-mono text-3xl sm:text-4xl font-bold text-white leading-none py-1">—</div>
+              <span id="cycleAr" class="text-[10px] font-mono text-slate-400">цикл 1 · 0/28</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Интерактивный график (Осциллограф + Спектр + линия порога) -->
+        <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm sm:text-base font-semibold text-white">Осциллограф и спектр</h2>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[11px] font-mono" id="canvasViewGroup">
+                <button type="button" data-view="all" class="view-btn px-2 py-1 rounded-md bg-sky-500/20 text-sky-200">Все</button>
+                <button type="button" data-view="wave" class="view-btn px-2 py-1 rounded-md text-slate-400 hover:text-slate-200">Волна</button>
+                <button type="button" data-view="spec" class="view-btn px-2 py-1 rounded-md text-slate-400 hover:text-slate-200">Спектр</button>
+              </div>
+              <span class="text-[11px] font-mono text-slate-400 hidden sm:inline">Тяните линию порога мышкой</span>
+            </div>
+          </div>
+          <div class="relative w-full h-48 sm:h-52 rounded-xl overflow-hidden bg-slate-950 border border-slate-800/90">
+            <canvas id="audioCanvas" class="w-full h-full block cursor-ns-resize touch-none"></canvas>
+          </div>
+        </div>
+
+        <!-- Два столбца вывода: 1с и Непрерывный поток -->
+        <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <h2 class="text-sm font-semibold text-sky-300">Ежесекундный поток (1с)</h2>
+                  <span id="countdown1sText" class="font-mono text-[11px] text-sky-400/80">1.0с</span>
+                </div>
+                <button id="copy1sBtn" type="button" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition">
+                  Копировать
+                </button>
+              </div>
+              <textarea id="output1sText" rows="6" placeholder="Раз в секунду фиксируется текущий срез букв..." class="w-full rounded-xl bg-slate-950/90 border border-sky-500/30 p-3 font-mono text-xs sm:text-sm tracking-wider text-sky-100 focus:outline-none focus:border-sky-400 resize-y"></textarea>
+            </div>
+
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-emerald-300">Непрерывный поток (все буквы)</h2>
+                <button id="copyStreamBtn" type="button" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition">
+                  Копировать
+                </button>
+              </div>
+              <textarea id="outputStreamText" rows="6" placeholder="Все сгенерированные буквы без остановки..." class="w-full rounded-xl bg-slate-950/90 border border-emerald-500/30 p-3 font-mono text-xs sm:text-sm tracking-wider text-emerald-100 focus:outline-none focus:border-emerald-400 resize-y"></textarea>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-xs font-medium text-slate-400">Лог событий (источник, ВЧ/НЧ/RMS, частота, буквы)</div>
+            <div id="eventLog" class="h-32 overflow-y-auto rounded-xl bg-slate-950/80 border border-slate-800/90 p-2.5 font-mono text-[11px] text-slate-300 space-y-1">
+              <div class="text-slate-500">Ожидание звуков или запуска демо-симуляции...</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // Алфавиты
+      const HIRAGANA = 'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん'.split('');
+      const KATAKANA = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン'.split('');
+      const ALPHABETS = {
+        jp: Array.from(new Set([...HIRAGANA, ...KATAKANA])),
+        en: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''),
+        ru: 'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ'.split(''),
+        ar: 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي'.split(''),
+      };
+
+      const SPECTRUM_REGIONS = [
+        { id: 'НЧ', min: 0, max: 550, pool: { jp: 'あいうえおかきくけこさしすせそ'.split(''), en: 'ABCDEFGHI'.split(''), ru: 'АБВГДЕЖЗИЙК'.split(''), ar: 'ابتثجحخدذ'.split('') } },
+        { id: 'СЧ', min: 550, max: 2000, pool: { jp: 'たちつてとなにぬねのはひふへほま'.split(''), en: 'JKLMNOPQRS'.split(''), ru: 'ЛМНОПРСТУФ'.split(''), ar: 'رزسشصضطظع'.split('') } },
+        { id: 'ВЧ', min: 2000, max: 24000, pool: { jp: 'みむめもやゆよらりるれろわをんアイウエオ'.split(''), en: 'TUVWXYZ'.split(''), ru: 'ХЦЧШЩЪЫЬЭЮЯ'.split(''), ar: 'غفقكلمنهوي'.split('') } },
+      ];
+
+      const HISTORY_LEN = 180;
+      const MAX_RIBBON_CHARS = 56;
+      const MAX_TEXTAREA_LEN = 16000;
+
+      // Работа с колодами
+      function createDeckState(pool) {
+        const deck = { pool, remaining: [], cycle: 1, lastLetter: '', seqIndex: 0 };
+        refillDeck(deck);
+        return deck;
+      }
+
+      function refillDeck(deck, avoidLetter = '') {
+        const copy = deck.pool.slice();
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        if (avoidLetter && copy.length > 1 && copy[copy.length - 1] === avoidLetter) {
+          const swapIdx = Math.floor(Math.random() * (copy.length - 1));
+          [copy[copy.length - 1], copy[swapIdx]] = [copy[swapIdx], copy[copy.length - 1]];
+        }
+        deck.remaining = copy;
+      }
+
+      function drawFromDeck(deck, mode) {
+        if (mode === 'sequential') {
+          const letter = deck.pool[deck.seqIndex % deck.pool.length];
+          deck.seqIndex += 1;
+          deck.lastLetter = letter;
+          return letter;
+        }
+        if (deck.remaining.length === 0) {
+          deck.cycle += 1;
+          refillDeck(deck, deck.lastLetter);
+        }
+        const letter = deck.remaining.pop();
+        deck.lastLetter = letter;
+        return letter;
+      }
+
+      function drawAudioLetter(pool, deck, lfPct, hfPct, freq, langOffset) {
+        const lfNorm = Math.max(0, Math.min(1, lfPct / 100));
+        const hfNorm = Math.max(0, Math.min(1, hfPct / 100));
+        const freqNorm = Math.max(0, Math.min(1, (freq || 220) / 6000));
+        const jitter = (Date.now() % 97) / 97;
+        const mixed = (lfNorm * 0.38 + hfNorm * 0.34 + freqNorm * 0.16 + jitter * 0.12 + langOffset * 0.23) % 1;
+        let idx = Math.floor(mixed * pool.length);
+        let candidate = pool[idx];
+        if (candidate === deck.lastLetter && pool.length > 1) {
+          idx = (idx + 1 + Math.round(hfNorm * 4)) % pool.length;
+          candidate = pool[idx];
+        }
+        deck.lastLetter = candidate;
+        // Плавный учёт прогресса цикла
+        deck.seqIndex += 1;
+        if (deck.seqIndex >= pool.length) {
+          deck.seqIndex = 0;
+          deck.cycle += 1;
+        }
+        return candidate;
+      }
+
+      // Состояние приложения
+      const state = {
+        isRunning: false,
+        isDemo: false,
+        continuousEnabled: true,
+        dynamicSpeed: true,
+        streamIntervalMs: 110,
+        detectKeys: true,
+        detectSteps: true,
+        detectBg: true,
+        ribbonLang: 'all',
+        letterSource: 'audio',
+        separator: ' | ',
+        lfThreshold: 24,
+        keyThreshold: 26,
+        lowFreqCutoff: 300,
+        gain: 18.0,
+        cooldownMs: 90,
+        gate: 0.002,
+        soundEnabled: false,
+        soundPreset: 'key',
+        soundVolume: 0.2,
+        synthCtx: null,
+        decks: {
+          jp: createDeckState(ALPHABETS.jp),
+          en: createDeckState(ALPHABETS.en),
+          ru: createDeckState(ALPHABETS.ru),
+          ar: createDeckState(ALPHABETS.ar),
+        },
+        currentLf: 0,
+        currentHf: 0,
+        currentRms: 0,
+        currentPeakFreq: 0,
+        specAboveRatio: 0,
+        lastKeyTime: 0,
+        lastStepTime: 0,
+        lastStreamEmitTime: 0,
+        last1sEpoch: Date.now(),
+        totalEvents: 0,
+        keyCount: 0,
+        stepCount: 0,
+        recentEmitTimestamps: [],
+        lfHistory: new Array(HISTORY_LEN).fill(0),
+        hfHistory: new Array(HISTORY_LEN).fill(0),
+        markers: new Array(HISTORY_LEN).fill(''),
+        lastWave: null,
+        lastSpec: null,
+        canvasView: 'all',
+        isDraggingLine: false,
+        audioCtx: null,
+        stream: null,
+        sourceNode: null,
+        highpassNode: null,
+        gainNode: null,
+        lowpassNode: null,
+        analyserFull: null,
+        analyserLow: null,
+        rafId: null,
+        timer1sId: null,
+        demoPhase: 0,
+      };
+
+      // Ссылки на элементы DOM
+      const els = {
+        statusDot: document.getElementById('statusDot'),
+        statusText: document.getElementById('statusText'),
+        presetTypingStepsBtn: document.getElementById('presetTypingStepsBtn'),
+        presetTurboBtn: document.getElementById('presetTurboBtn'),
+        presetImpulseBtn: document.getElementById('presetImpulseBtn'),
+        toggleDemoBtn: document.getElementById('toggleDemoBtn'),
+        toggleMicBtn: document.getElementById('toggleMicBtn'),
+        toggleMicIcon: document.getElementById('toggleMicIcon'),
+        toggleMicLabel: document.getElementById('toggleMicLabel'),
+        messageBox: document.getElementById('messageBox'),
+        messageText: document.getElementById('messageText'),
+        closeMessageBtn: document.getElementById('closeMessageBtn'),
+        liveStreamRibbon: document.getElementById('liveStreamRibbon'),
+        liveRateBadge: document.getElementById('liveRateBadge'),
+        continuousToggle: document.getElementById('continuousToggle'),
+        dynamicSpeedToggle: document.getElementById('dynamicSpeedToggle'),
+        streamIntervalRange: document.getElementById('streamIntervalRange'),
+        streamIntervalValue: document.getElementById('streamIntervalValue'),
+        micSelect: document.getElementById('micSelect'),
+        ribbonLangSelect: document.getElementById('ribbonLangSelect'),
+        detectKeysToggle: document.getElementById('detectKeysToggle'),
+        detectStepsToggle: document.getElementById('detectStepsToggle'),
+        detectBgToggle: document.getElementById('detectBgToggle'),
+        keyThreshRange: document.getElementById('keyThreshRange'),
+        keyThreshValue: document.getElementById('keyThreshValue'),
+        lfThresholdRange: document.getElementById('lfThresholdRange'),
+        lfThresholdValue: document.getElementById('lfThresholdValue'),
+        gainRange: document.getElementById('gainRange'),
+        gainValue: document.getElementById('gainValue'),
+        cooldownRange: document.getElementById('cooldownRange'),
+        cooldownValue: document.getElementById('cooldownValue'),
+        cutoffRange: document.getElementById('cutoffRange'),
+        cutoffValue: document.getElementById('cutoffValue'),
+        gateRange: document.getElementById('gateRange'),
+        gateValue: document.getElementById('gateValue'),
+        letterSource: document.getElementById('letterSource'),
+        separatorSelect: document.getElementById('separatorSelect'),
+        soundGenToggle: document.getElementById('soundGenToggle'),
+        soundPresetSelect: document.getElementById('soundPresetSelect'),
+        soundVolumeRange: document.getElementById('soundVolumeRange'),
+        soundVolumeValue: document.getElementById('soundVolumeValue'),
+        hfBar: document.getElementById('hfBar'),
+        hfText: document.getElementById('hfText'),
+        lfBar: document.getElementById('lfBar'),
+        lfText: document.getElementById('lfText'),
+        gateMarker: document.getElementById('gateMarker'),
+        rmsText: document.getElementById('rmsText'),
+        freqText: document.getElementById('freqText'),
+        testKeyBtn: document.getElementById('testKeyBtn'),
+        testStepBtn: document.getElementById('testStepBtn'),
+        clearBtn: document.getElementById('clearBtn'),
+        sourceBadge: document.getElementById('sourceBadge'),
+        totalEventsBadge: document.getElementById('totalEventsBadge'),
+        keyCountBadge: document.getElementById('keyCountBadge'),
+        stepCountBadge: document.getElementById('stepCountBadge'),
+        resetDecksBtn: document.getElementById('resetDecksBtn'),
+        letterJp: document.getElementById('letterJp'),
+        letterEn: document.getElementById('letterEn'),
+        letterRu: document.getElementById('letterRu'),
+        letterAr: document.getElementById('letterAr'),
+        cycleJp: document.getElementById('cycleJp'),
+        cycleEn: document.getElementById('cycleEn'),
+        cycleRu: document.getElementById('cycleRu'),
+        cycleAr: document.getElementById('cycleAr'),
+        viewBtns: Array.from(document.querySelectorAll('.view-btn')),
+        canvas: document.getElementById('audioCanvas'),
+        countdown1sText: document.getElementById('countdown1sText'),
+        output1sText: document.getElementById('output1sText'),
+        outputStreamText: document.getElementById('outputStreamText'),
+        copy1sBtn: document.getElementById('copy1sBtn'),
+        copyStreamBtn: document.getElementById('copyStreamBtn'),
+        eventLog: document.getElementById('eventLog'),
+      };
+
+      const ctx = els.canvas.getContext('2d');
+
+      function showMessage(text, type = 'info') {
+        els.messageText.textContent = text;
+        const cls =
+          type === 'error'
+            ? 'bg-rose-950/80 border-rose-500/50 text-rose-200'
+            : type === 'warn'
+              ? 'bg-amber-950/80 border-amber-500/50 text-amber-200'
+              : 'bg-sky-950/80 border-sky-500/50 text-sky-200';
+        els.messageBox.className = `rounded-xl border px-4 py-3 text-sm flex items-start justify-between gap-3 ${cls}`;
+      }
+
+      function hideMessage() {
+        els.messageBox.classList.add('hidden');
+      }
+
+      function updateCycleIndicators() {
+        const list = [
+          ['jp', els.cycleJp],
+          ['en', els.cycleEn],
+          ['ru', els.cycleRu],
+          ['ar', els.cycleAr],
+        ];
+        for (const [k, el] of list) {
+          const d = state.decks[k];
+          const used = state.letterSource === 'deck' ? (d.pool.length - d.remaining.length) : d.seqIndex;
+          el.textContent = `цикл ${d.cycle} · ${used}/${d.pool.length}`;
+        }
+      }
+
+      function resetAllDecks() {
+        state.decks.jp = createDeckState(ALPHABETS.jp);
+        state.decks.en = createDeckState(ALPHABETS.en);
+        state.decks.ru = createDeckState(ALPHABETS.ru);
+        state.decks.ar = createDeckState(ALPHABETS.ar);
+        updateCycleIndicators();
+      }
+
+      function pickBundle(freq) {
+        if (state.letterSource === 'spectrum') {
+          const region = SPECTRUM_REGIONS.find((r) => freq >= r.min && freq < r.max) || SPECTRUM_REGIONS[0];
+          return {
+            jp: drawAudioLetter(region.pool.jp, state.decks.jp, state.currentLf, state.currentHf, freq, 0),
+            en: drawAudioLetter(region.pool.en, state.decks.en, state.currentLf, state.currentHf, freq, 1),
+            ru: drawAudioLetter(region.pool.ru, state.decks.ru, state.currentLf, state.currentHf, freq, 2),
+            ar: drawAudioLetter(region.pool.ar, state.decks.ar, state.currentLf, state.currentHf, freq, 3),
+          };
+        }
+        if (state.letterSource === 'audio') {
+          return {
+            jp: drawAudioLetter(ALPHABETS.jp, state.decks.jp, state.currentLf, state.currentHf, freq, 0),
+            en: drawAudioLetter(ALPHABETS.en, state.decks.en, state.currentLf, state.currentHf, freq, 1),
+            ru: drawAudioLetter(ALPHABETS.ru, state.decks.ru, state.currentLf, state.currentHf, freq, 2),
+            ar: drawAudioLetter(ALPHABETS.ar, state.decks.ar, state.currentLf, state.currentHf, freq, 3),
+          };
+        }
+        return {
+          jp: drawFromDeck(state.decks.jp, state.letterSource),
+          en: drawFromDeck(state.decks.en, state.letterSource),
+          ru: drawFromDeck(state.decks.ru, state.letterSource),
+          ar: drawFromDeck(state.decks.ar, state.letterSource),
+        };
+      }
+
+      function playSynthSound(kind) {
+        if (!state.soundEnabled || state.soundVolume <= 0) return;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!state.synthCtx) state.synthCtx = new AudioCtx();
+          const sctx = state.synthCtx;
+          if (sctx.state === 'suspended') sctx.resume().catch(() => {});
+          const now = sctx.currentTime;
+          const vol = state.soundVolume;
+          const mode = kind === 'step' ? 'step' : kind === 'key' ? 'key' : state.soundPreset;
+
+          if (mode === 'step') {
+            const osc = sctx.createOscillator();
+            const g = sctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(120, now);
+            osc.frequency.exponentialRampToValueAtTime(45, now + 0.12);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(vol * 0.7, now + 0.01);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+            osc.connect(g);
+            g.connect(sctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.14);
+          } else if (mode === 'chord') {
+            [260, 325, 390].forEach((f, i) => {
+              const osc = sctx.createOscillator();
+              const g = sctx.createGain();
+              osc.type = 'triangle';
+              osc.frequency.setValueAtTime(f, now + i * 0.015);
+              g.gain.setValueAtTime(0.001, now + i * 0.015);
+              g.gain.linearRampToValueAtTime(vol * 0.25, now + i * 0.015 + 0.01);
+              g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.015 + 0.18);
+              osc.connect(g);
+              g.connect(sctx.destination);
+              osc.start(now + i * 0.015);
+              osc.stop(now + i * 0.015 + 0.2);
+            });
+          } else {
+            const osc = sctx.createOscillator();
+            const g = sctx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(1400, now);
+            osc.frequency.exponentialRampToValueAtTime(420, now + 0.025);
+            g.gain.setValueAtTime(vol * 0.25, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+            osc.connect(g);
+            g.connect(sctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.035);
+          }
+        } catch (_) {}
+      }
+
+      // Добавление буквы в живую ленту
+      function pushToRibbon(bundle, kind) {
+        if (els.liveStreamRibbon.firstElementChild && els.liveStreamRibbon.firstElementChild.textContent.includes('Запустите')) {
+          els.liveStreamRibbon.innerHTML = '';
+        }
+        const span = document.createElement('span');
+        const colorCls =
+          kind === 'key'
+            ? 'text-sky-300'
+            : kind === 'step'
+              ? 'text-amber-300'
+              : 'text-emerald-300';
+        span.className = `stream-char ${colorCls}`;
+
+        if (state.ribbonLang === 'ru') span.textContent = bundle.ru;
+        else if (state.ribbonLang === 'en') span.textContent = bundle.en;
+        else if (state.ribbonLang === 'jp') span.textContent = bundle.jp;
+        else if (state.ribbonLang === 'ar') span.textContent = bundle.ar;
+        else span.textContent = bundle.ru + bundle.en;
+
+        els.liveStreamRibbon.appendChild(span);
+        while (els.liveStreamRibbon.children.length > MAX_RIBBON_CHARS) {
+          els.liveStreamRibbon.removeChild(els.liveStreamRibbon.firstElementChild);
+        }
+      }
+
+      function appendTextSafe(textarea, text) {
+        const sep = state.separator;
+        let next = textarea.value ? `${textarea.value}${sep}${text}` : text;
+        if (next.length > MAX_TEXTAREA_LEN) {
+          next = next.slice(next.length - MAX_TEXTAREA_LEN);
+        }
+        textarea.value = next;
+        textarea.scrollTop = textarea.scrollHeight;
+      }
+
+      function logEvent(kind, bundle) {
+        const label = kind === 'key' ? '⌨️ клавиша' : kind === 'step' ? '👣 шаг' : '🌊 поток';
+        const ts = new Date().toLocaleTimeString('ru-RU', { hour12: false });
+        const row = document.createElement('div');
+        row.className = kind === 'key' ? 'text-sky-300' : kind === 'step' ? 'text-amber-300' : 'text-emerald-300/90';
+        row.textContent = `[${ts}] ${label} · ВЧ ${state.currentHf.toFixed(0)}% · НЧ ${state.currentLf.toFixed(0)}% · ${Math.round(state.currentPeakFreq)} Гц → ${bundle.jp}|${bundle.en}|${bundle.ru}|${bundle.ar}`;
+        if (els.eventLog.firstElementChild && els.eventLog.firstElementChild.textContent.includes('Ожидание')) {
+          els.eventLog.innerHTML = '';
+        }
+        els.eventLog.prepend(row);
+        while (els.eventLog.children.length > 80) {
+          els.eventLog.removeChild(els.eventLog.lastElementChild);
+        }
+      }
+
+      function emitLetter(kind, now, to1sOnly = false) {
+        const bundle = pickBundle(state.currentPeakFreq);
+        state.totalEvents += 1;
+        state.recentEmitTimestamps.push(now);
+
+        if (kind === 'key') state.keyCount += 1;
+        if (kind === 'step') state.stepCount += 1;
+
+        els.letterJp.textContent = bundle.jp;
+        els.letterEn.textContent = bundle.en;
+        els.letterRu.textContent = bundle.ru;
+        els.letterAr.textContent = bundle.ar;
+        updateCycleIndicators();
+
+        const formatted = `${bundle.jp} ${bundle.en} ${bundle.ru} ${bundle.ar}`;
+        if (to1sOnly) {
+          appendTextSafe(els.output1sText, formatted);
+        } else {
+          appendTextSafe(els.outputStreamText, formatted);
+          pushToRibbon(bundle, kind);
+          if (kind === 'key' || kind === 'step' || state.totalEvents % 5 === 0) {
+            logEvent(kind, bundle);
+          }
+          playSynthSound(kind);
+        }
+
+        // Обновление бейджей
+        els.totalEventsBadge.textContent = `Всего букв: ${state.totalEvents}`;
+        els.keyCountBadge.textContent = `⌨️ ${state.keyCount}`;
+        els.stepCountBadge.textContent = `👣 ${state.stepCount}`;
+
+        if (kind === 'key') {
+          els.sourceBadge.textContent = '⌨️ КЛАВИША (ВЧ)';
+          els.sourceBadge.className = 'px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-sky-500/20 text-sky-200 border border-sky-400/50';
+        } else if (kind === 'step') {
+          els.sourceBadge.textContent = '👣 ШАГ (НЧ)';
+          els.sourceBadge.className = 'px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-amber-500/20 text-amber-200 border border-amber-400/50';
+        } else {
+          els.sourceBadge.textContent = '🌊 НЕПРЕРЫВНЫЙ ПОТОК';
+          els.sourceBadge.className = 'px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/50';
+        }
+      }
+
+      // Расчёт скорости букв/сек
+      function updateRate(now) {
+        const cutoff = now - 2000;
+        state.recentEmitTimestamps = state.recentEmitTimestamps.filter((t) => t >= cutoff);
+        const rate = (state.recentEmitTimestamps.length / 2).toFixed(1);
+        els.liveRateBadge.textContent = `${rate} букв/сек`;
+      }
+
+      // Единая обработка кадра (для микрофона и для демо-симуляции)
+      function processSignal(lfPct, hfPct, rms, peakFreq, now) {
+        state.currentLf = lfPct;
+        state.currentHf = hfPct;
+        state.currentRms = rms;
+        state.currentPeakFreq = peakFreq;
+
+        els.lfBar.style.width = `${Math.min(100, lfPct)}%`;
+        els.lfText.textContent = `${lfPct.toFixed(0)}%`;
+        els.hfBar.style.width = `${Math.min(100, hfPct)}%`;
+        els.hfText.textContent = `${hfPct.toFixed(0)}%`;
+        els.rmsText.textContent = `RMS: ${rms.toFixed(3)}`;
+        els.freqText.textContent = peakFreq > 0 ? `Пик: ${Math.round(peakFreq)} Гц` : 'Пик: — Гц';
+
+        let marker = '';
+        const gateOk = rms >= state.gate;
+
+        // 1. Детектор клавиш (ВЧ-щелчки)
+        if (state.detectKeys && gateOk && hfPct >= state.keyThreshold && (now - state.lastKeyTime >= state.cooldownMs)) {
+          state.lastKeyTime = now;
+          state.lastStreamEmitTime = now;
+          marker = 'key';
+          emitLetter('key', now, false);
+        }
+        // 2. Детектор шагов (НЧ-удары)
+        else if (state.detectSteps && gateOk && lfPct >= state.lfThreshold && (now - state.lastStepTime >= state.cooldownMs)) {
+          state.lastStepTime = now;
+          state.lastStreamEmitTime = now;
+          marker = 'step';
+          emitLetter('step', now, false);
+        }
+        // 3. Непрерывный поток от любого фона / RMS
+        else if (state.continuousEnabled && state.detectBg) {
+          let effectiveInterval = state.streamIntervalMs;
+          if (state.dynamicSpeed) {
+            const energy = Math.min(1, Math.max(lfPct, hfPct) / 100);
+            effectiveInterval = Math.max(25, state.streamIntervalMs * (1 - energy * 0.65));
+          }
+          if (now - state.lastStreamEmitTime >= effectiveInterval) {
+            state.lastStreamEmitTime = now;
+            marker = 'stream';
+            emitLetter('stream', now, false);
+          }
+        }
+
+        state.lfHistory.push(lfPct);
+        state.lfHistory.shift();
+        state.hfHistory.push(hfPct);
+        state.hfHistory.shift();
+        state.markers.push(marker);
+        state.markers.shift();
+
+        updateRate(now);
+        drawCanvas();
+      }
+
+      // Анализ частотных полос
+      function analyzeBands(fullFreq, sampleRate, fftSize) {
+        const nyquist = sampleRate / 2;
+        const binHz = nyquist / fullFreq.length;
+
+        const lfStart = Math.max(1, Math.floor(45 / binHz));
+        const lfEnd = Math.min(fullFreq.length - 1, Math.floor(state.lowFreqCutoff / binHz));
+        let lfPeakDb = -120;
+        for (let i = lfStart; i <= lfEnd; i++) {
+          if (fullFreq[i] > lfPeakDb) lfPeakDb = fullFreq[i];
+        }
+
+        const hfStart = Math.max(1, Math.floor(1500 / binHz));
+        const hfEnd = Math.min(fullFreq.length - 1, Math.floor(8000 / binHz));
+        let hfPeakDb = -120;
+        for (let i = hfStart; i <= hfEnd; i++) {
+          if (fullFreq[i] > hfPeakDb) hfPeakDb = fullFreq[i];
+        }
+
+        let overallPeakDb = -120;
+        let overallPeakBin = 1;
+        for (let i = 1; i < fullFreq.length; i++) {
+          if (fullFreq[i] > overallPeakDb) {
+            overallPeakDb = fullFreq[i];
+            overallPeakBin = i;
+          }
+        }
+
+        const lfPct = Math.max(0, Math.min(100, ((lfPeakDb + 98) / 72) * 100));
+        const hfPct = Math.max(0, Math.min(100, ((hfPeakDb + 98) / 72) * 100));
+        const peakFreq = (overallPeakBin * sampleRate) / fftSize;
+
+        return { lfPct, hfPct, peakFreq };
+      }
+
+      // Цикл реального микрофона
+      function micLoop(now) {
+        if (!state.isRunning || !state.analyserFull) return;
+
+        const wave = new Float32Array(state.analyserFull.fftSize);
+        const spec = new Float32Array(state.analyserFull.frequencyBinCount);
+        state.analyserFull.getFloatTimeDomainData(wave);
+        state.analyserFull.getFloatFrequencyData(spec);
+        state.lastWave = wave;
+        state.lastSpec = spec;
+
+        let sum = 0;
+        for (let i = 0; i < wave.length; i++) sum += wave[i] * wave[i];
+        const rms = Math.sqrt(sum / wave.length);
+
+        const { lfPct, hfPct, peakFreq } = analyzeBands(spec, state.audioCtx.sampleRate, state.analyserFull.fftSize);
+        processSignal(lfPct, hfPct, rms, peakFreq, now);
+
+        state.rafId = requestAnimationFrame(micLoop);
+      }
+
+      // Цикл демо-симуляции (без микрофона)
+      function demoLoop(now) {
+        if (!state.isDemo) return;
+        state.demoPhase += 0.08;
+
+        const isKeyBurst = Math.random() < 0.08;
+        const isStepBurst = Math.random() < 0.05;
+
+        const baseBg = 10 + Math.sin(state.demoPhase) * 6 + Math.random() * 5;
+        const lfPct = Math.min(98, isStepBurst ? 55 + Math.random() * 35 : baseBg);
+        const hfPct = Math.min(98, isKeyBurst ? 50 + Math.random() * 40 : 6 + Math.random() * 10);
+        const rms = Math.max(0.004, (lfPct + hfPct) / 600);
+        const peakFreq = isKeyBurst ? 2600 + Math.random() * 3200 : isStepBurst ? 85 + Math.random() * 120 : 280 + Math.random() * 200;
+
+        // Синтетическая волна и спектр для графика
+        const wave = new Float32Array(256);
+        const spec = new Float32Array(128).fill(-92);
+        for (let i = 0; i < wave.length; i++) {
+          wave[i] = (Math.sin(i * 0.25 + state.demoPhase) * (lfPct / 180)) + ((Math.random() * 2 - 1) * (hfPct / 220));
+        }
+        for (let i = 1; i < 16; i++) spec[i] = -95 + (lfPct * 0.72) * Math.max(0.2, 1 - i / 18);
+        for (let i = 35; i < 95; i++) spec[i] = -95 + (hfPct * 0.7) * (0.4 + Math.random() * 0.6);
+        state.lastWave = wave;
+        state.lastSpec = spec;
+
+        processSignal(lfPct, hfPct, rms, peakFreq, now);
+        state.rafId = requestAnimationFrame(demoLoop);
+      }
+
+      // Отрисовка графика Canvas
+      function resizeCanvas() {
+        const rect = els.canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        els.canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+        els.canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function drawCanvas() {
+        const w = els.canvas.clientWidth;
+        const h = els.canvas.clientHeight;
+        ctx.clearRect(0, 0, w, h);
+
+        // Сетка
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+        ctx.lineWidth = 1;
+        for (let i = 1; i < 4; i++) {
+          const y = (h / 4) * i;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
+
+        // Спектр
+        if (state.lastSpec && (state.canvasView === 'spec' || state.canvasView === 'all')) {
+          const bins = state.lastSpec.length;
+          const step = Math.max(1, Math.floor(bins / 120));
+          const cols = Math.ceil(bins / step);
+          const barW = w / cols;
+          for (let i = 0, c = 0; i < bins; i += step, c++) {
+            const norm = Math.max(0, Math.min(1, (state.lastSpec[i] + 100) / 80));
+            const bh = norm * h;
+            ctx.fillStyle = state.canvasView === 'spec' ? 'rgba(56, 189, 248, 0.5)' : 'rgba(56, 189, 248, 0.16)';
+            ctx.fillRect(c * barW, h - bh, Math.max(1, barW - 1), bh);
+          }
+        }
+
+        // Волна (осциллограф)
+        if (state.lastWave && (state.canvasView === 'wave' || state.canvasView === 'all')) {
+          const midY = h * 0.5;
+          const amp = h * (state.canvasView === 'wave' ? 0.44 : 0.25);
+          ctx.strokeStyle = state.canvasView === 'wave' ? '#34d399' : 'rgba(52, 211, 153, 0.65)';
+          ctx.lineWidth = state.canvasView === 'wave' ? 2 : 1.2;
+          ctx.beginPath();
+          const len = state.lastWave.length;
+          const stride = Math.max(1, Math.floor(len / Math.max(1, w)));
+          for (let i = 0, px = 0; i < len; i += stride, px++) {
+            const x = (px / Math.max(1, Math.floor(len / stride) - 1)) * w;
+            const y = midY - Math.max(-1.5, Math.min(1.5, state.lastWave[i])) * amp;
+            if (px === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+
+        // История НЧ и ВЧ + маркеры событий
+        if (state.canvasView !== 'wave') {
+          const stepX = w / Math.max(1, HISTORY_LEN - 1);
+
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          for (let i = 0; i < HISTORY_LEN; i++) {
+            const y = h - (state.lfHistory[i] / 100) * h;
+            if (i === 0) ctx.moveTo(0, y);
+            else ctx.lineTo(i * stepX, y);
+          }
+          ctx.stroke();
+
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          for (let i = 0; i < HISTORY_LEN; i++) {
+            const y = h - (state.hfHistory[i] / 100) * h;
+            if (i === 0) ctx.moveTo(0, y);
+            else ctx.lineTo(i * stepX, y);
+          }
+          ctx.stroke();
+
+          for (let i = 0; i < HISTORY_LEN; i++) {
+            const m = state.markers[i];
+            if (!m) continue;
+            const x = i * stepX;
+            const y = m === 'key' ? h - (state.hfHistory[i] / 100) * h : h - (state.lfHistory[i] / 100) * h;
+            ctx.fillStyle = m === 'key' ? '#38bdf8' : m === 'step' ? '#fbbf24' : '#34d399';
+            ctx.beginPath();
+            ctx.arc(x, y, m === 'stream' ? 2.2 : 4.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Линия порога шагов (НЧ), которую можно тянуть мышкой
+        const threshY = h - (state.lfThreshold / 100) * h;
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.9)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(0, threshY);
+        ctx.lineTo(w, threshY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(254, 202, 202, 0.95)';
+        ctx.font = '10px ui-monospace, monospace';
+        ctx.fillText(`порог НЧ: ${state.lfThreshold}%`, 8, Math.max(12, threshY - 5));
+      }
+
+      // Перетаскивание линии порога
+      function setThreshFromPointer(clientY) {
+        const rect = els.canvas.getBoundingClientRect();
+        const y = Math.max(0, Math.min(rect.height, clientY - rect.top));
+        const pct = Math.max(1, Math.min(95, Math.round((1 - y / rect.height) * 100)));
+        state.lfThreshold = pct;
+        els.lfThresholdRange.value = pct;
+        els.lfThresholdValue.textContent = `${pct}%`;
+        els.gateMarker.style.left = `${pct}%`;
+        drawCanvas();
+      }
+      els.canvas.addEventListener('pointerdown', (e) => {
+        state.isDraggingLine = true;
+        els.canvas.setPointerCapture(e.pointerId);
+        setThreshFromPointer(e.clientY);
+      });
+      els.canvas.addEventListener('pointermove', (e) => {
+        if (state.isDraggingLine) setThreshFromPointer(e.clientY);
+      });
+      els.canvas.addEventListener('pointerup', () => { state.isDraggingLine = false; });
+      els.canvas.addEventListener('pointercancel', () => { state.isDraggingLine = false; });
+
+      // Управление микрофоном
+      async function refreshMicrophones() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const inputs = devices.filter((d) => d.kind === 'audioinput');
+          const cur = els.micSelect.value;
+          els.micSelect.innerHTML = '<option value="">По умолчанию</option>';
+          inputs.forEach((d, i) => {
+            const opt = document.createElement('option');
+            opt.value = d.deviceId;
+            opt.textContent = d.label || `Микрофон #${i + 1}`;
+            els.micSelect.appendChild(opt);
+          });
+          if (cur) els.micSelect.value = cur;
+        } catch (_) {}
+      }
+
+      async function startMic() {
+        stopDemo();
+        hideMessage();
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              deviceId: els.micSelect.value ? { exact: els.micSelect.value } : undefined,
+              noiseSuppression: false,
+              autoGainControl: false,
+              echoCancellation: false,
+            },
+          });
+          const audioCtx = new AudioCtx();
+          if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+          const sourceNode = audioCtx.createMediaStreamSource(stream);
+          const highpassNode = audioCtx.createBiquadFilter();
+          highpassNode.type = 'highpass';
+          highpassNode.frequency.value = 40;
+
+          const gainNode = audioCtx.createGain();
+          gainNode.gain.value = state.gain;
+
+          const lowpassNode = audioCtx.createBiquadFilter();
+          lowpassNode.type = 'lowpass';
+          lowpassNode.frequency.value = state.lowFreqCutoff;
+
+          const analyserFull = audioCtx.createAnalyser();
+          analyserFull.fftSize = 2048;
+          analyserFull.smoothingTimeConstant = 0.55;
+
+          sourceNode.connect(highpassNode);
+          highpassNode.connect(gainNode);
+          gainNode.connect(analyserFull);
+          gainNode.connect(lowpassNode);
+
+          state.stream = stream;
+          state.audioCtx = audioCtx;
+          state.sourceNode = sourceNode;
+          state.highpassNode = highpassNode;
+          state.gainNode = gainNode;
+          state.lowpassNode = lowpassNode;
+          state.analyserFull = analyserFull;
+          state.isRunning = true;
+
+          await refreshMicrophones();
+
+          els.statusDot.className = 'inline-block w-3 h-3 rounded-full bg-emerald-400 animate-pulse';
+          els.statusText.textContent = `Микрофон активен · Gain ${state.gain.toFixed(1)}× · Поток каждые ${state.streamIntervalMs} мс`;
+          els.toggleMicBtn.className = 'px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm bg-rose-500 hover:bg-rose-400 text-white transition flex items-center gap-2';
+          els.toggleMicIcon.textContent = '⏹️';
+          els.toggleMicLabel.textContent = 'Остановить';
+
+          resizeCanvas();
+          state.rafId = requestAnimationFrame(micLoop);
+        } catch (err) {
+          showMessage(`Не удалось включить микрофон: ${err.message || err}. Нажмите «🧪 Демо-симуляция», чтобы проверить работу без микрофона.`, 'error');
+        }
+      }
+
+      function stopMic() {
+        state.isRunning = false;
+        if (state.rafId) cancelAnimationFrame(state.rafId);
+        state.rafId = null;
+        if (state.stream) state.stream.getTracks().forEach((t) => t.stop());
+        state.stream = null;
+        if (state.audioCtx) state.audioCtx.close().catch(() => {});
+        state.audioCtx = null;
+        els.statusDot.className = 'inline-block w-3 h-3 rounded-full bg-slate-500';
+        els.statusText.textContent = 'Микрофон остановлен.';
+        els.toggleMicBtn.className = 'px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm bg-sky-500 hover:bg-sky-400 text-slate-950 transition shadow-lg shadow-sky-500/20 flex items-center gap-2';
+        els.toggleMicIcon.textContent = '🎙️';
+        els.toggleMicLabel.textContent = 'Запустить микрофон';
+      }
+
+      function startDemo() {
+        stopMic();
+        state.isDemo = true;
+        els.statusDot.className = 'inline-block w-3 h-3 rounded-full bg-purple-400 animate-pulse';
+        els.statusText.textContent = '🧪 Демо-симуляция активна (имитация печати, шагов и фона).';
+        els.toggleDemoBtn.textContent = '⏹️ Стоп демо';
+        els.toggleDemoBtn.className = 'px-3.5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm bg-rose-500/25 hover:bg-rose-500/35 text-rose-200 border border-rose-400/50 transition';
+        resizeCanvas();
+        state.rafId = requestAnimationFrame(demoLoop);
+      }
+
+      function stopDemo() {
+        if (!state.isDemo) return;
+        state.isDemo = false;
+        if (state.rafId) cancelAnimationFrame(state.rafId);
+        state.rafId = null;
+        els.toggleDemoBtn.textContent = '🧪 Демо-симуляция';
+        els.toggleDemoBtn.className = 'px-3.5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-400/50 transition';
+        if (!state.isRunning) {
+          els.statusDot.className = 'inline-block w-3 h-3 rounded-full bg-slate-500';
+          els.statusText.textContent = 'Демо остановлено.';
+        }
+      }
+
+      // Пресеты
+      function syncControls() {
+        els.continuousToggle.checked = state.continuousEnabled;
+        els.streamIntervalRange.value = state.streamIntervalMs;
+        els.streamIntervalValue.textContent = `${state.streamIntervalMs} мс`;
+        els.keyThreshRange.value = state.keyThreshold;
+        els.keyThreshValue.textContent = `${state.keyThreshold}%`;
+        els.lfThresholdRange.value = state.lfThreshold;
+        els.lfThresholdValue.textContent = `${state.lfThreshold}%`;
+        els.gateMarker.style.left = `${state.lfThreshold}%`;
+        els.gainRange.value = state.gain;
+        els.gainValue.textContent = `${state.gain.toFixed(1)}×`;
+        els.cooldownRange.value = state.cooldownMs;
+        els.cooldownValue.textContent = `${state.cooldownMs} мс`;
+        els.cutoffRange.value = state.lowFreqCutoff;
+        els.cutoffValue.textContent = `${state.lowFreqCutoff} Гц`;
+        els.gateRange.value = state.gate;
+        els.gateValue.textContent = state.gate.toFixed(3);
+        if (state.gainNode) state.gainNode.gain.value = state.gain;
+        if (state.lowpassNode) state.lowpassNode.frequency.value = state.lowFreqCutoff;
+      }
+
+      els.presetTypingStepsBtn.addEventListener('click', () => {
+        state.continuousEnabled = true;
+        state.streamIntervalMs = 110;
+        state.keyThreshold = 26;
+        state.lfThreshold = 24;
+        state.gain = 18;
+        state.cooldownMs = 90;
+        state.gate = 0.002;
+        syncControls();
+        showMessage('Пресет «Печать и шаги (беспрестанно)»: поток 110 мс + детекторы клавиш и шагов.', 'info');
+      });
+
+      els.presetTurboBtn.addEventListener('click', () => {
+        state.continuousEnabled = true;
+        state.streamIntervalMs = 30;
+        state.keyThreshold = 14;
+        state.lfThreshold = 12;
+        state.gain = 28;
+        state.cooldownMs = 40;
+        state.gate = 0.001;
+        syncControls();
+        showMessage('Пресет «Ультра-турбо (30 мс)»: максимальная скорость непрерывного потока.', 'info');
+      });
+
+      els.presetImpulseBtn.addEventListener('click', () => {
+        state.continuousEnabled = false;
+        state.keyThreshold = 34;
+        state.lfThreshold = 32;
+        state.gain = 14;
+        state.cooldownMs = 260;
+        state.gate = 0.015;
+        syncControls();
+        showMessage('Пресет «Только импульсы»: буквы появляются только при отчётливых нажатиях клавиш и шагах.', 'warn');
+      });
+
+      // Таймер ежесекундного столбца (1с)
+      function start1sTimer() {
+        if (state.timer1sId) clearInterval(state.timer1sId);
+        state.last1sEpoch = Date.now();
+        state.timer1sId = setInterval(() => {
+          const nowEpoch = Date.now();
+          const left = Math.max(0, 1000 - (nowEpoch - state.last1sEpoch));
+          els.countdown1sText.textContent = `${(left / 1000).toFixed(1)}с`;
+          if (nowEpoch - state.last1sEpoch >= 1000) {
+            state.last1sEpoch = nowEpoch;
+            if (state.isRunning || state.isDemo) {
+              emitLetter('stream', performance.now(), true);
+            }
+          }
+        }, 100);
+      }
+
+      // Привязка обработчиков
+      els.toggleMicBtn.addEventListener('click', () => (state.isRunning ? stopMic() : startMic()));
+      els.toggleDemoBtn.addEventListener('click', () => (state.isDemo ? stopDemo() : startDemo()));
+      els.closeMessageBtn.addEventListener('click', hideMessage);
+      els.resetDecksBtn.addEventListener('click', resetAllDecks);
+
+      els.continuousToggle.addEventListener('change', (e) => { state.continuousEnabled = e.target.checked; });
+      els.dynamicSpeedToggle.addEventListener('change', (e) => { state.dynamicSpeed = e.target.checked; });
+      els.streamIntervalRange.addEventListener('input', (e) => {
+        state.streamIntervalMs = parseInt(e.target.value, 10);
+        els.streamIntervalValue.textContent = `${state.streamIntervalMs} мс`;
+      });
+      els.ribbonLangSelect.addEventListener('change', (e) => { state.ribbonLang = e.target.value; });
+      els.detectKeysToggle.addEventListener('change', (e) => { state.detectKeys = e.target.checked; });
+      els.detectStepsToggle.addEventListener('change', (e) => { state.detectSteps = e.target.checked; });
+      els.detectBgToggle.addEventListener('change', (e) => { state.detectBg = e.target.checked; });
+      els.keyThreshRange.addEventListener('input', (e) => {
+        state.keyThreshold = parseInt(e.target.value, 10);
+        els.keyThreshValue.textContent = `${state.keyThreshold}%`;
+      });
+      els.lfThresholdRange.addEventListener('input', (e) => {
+        state.lfThreshold = parseInt(e.target.value, 10);
+        els.lfThresholdValue.textContent = `${state.lfThreshold}%`;
+        els.gateMarker.style.left = `${state.lfThreshold}%`;
+        drawCanvas();
+      });
+      els.gainRange.addEventListener('input', (e) => {
+        state.gain = parseFloat(e.target.value);
+        els.gainValue.textContent = `${state.gain.toFixed(1)}×`;
+        if (state.gainNode) state.gainNode.gain.value = state.gain;
+      });
+      els.cooldownRange.addEventListener('input', (e) => {
+        state.cooldownMs = parseInt(e.target.value, 10);
+        els.cooldownValue.textContent = `${state.cooldownMs} мс`;
+      });
+      els.cutoffRange.addEventListener('input', (e) => {
+        state.lowFreqCutoff = parseInt(e.target.value, 10);
+        els.cutoffValue.textContent = `${state.lowFreqCutoff} Гц`;
+        if (state.lowpassNode) state.lowpassNode.frequency.value = state.lowFreqCutoff;
+      });
+      els.gateRange.addEventListener('input', (e) => {
+        state.gate = parseFloat(e.target.value);
+        els.gateValue.textContent = state.gate.toFixed(3);
+      });
+      els.letterSource.addEventListener('change', (e) => { state.letterSource = e.target.value; });
+      els.separatorSelect.addEventListener('change', (e) => { state.separator = e.target.value; });
+      els.soundGenToggle.addEventListener('change', (e) => { state.soundEnabled = e.target.checked; });
+      els.soundPresetSelect.addEventListener('change', (e) => { state.soundPreset = e.target.value; });
+      els.soundVolumeRange.addEventListener('input', (e) => {
+        const pct = parseInt(e.target.value, 10);
+        state.soundVolume = pct / 100;
+        els.soundVolumeValue.textContent = `${pct}%`;
+      });
+
+      els.viewBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.canvasView = btn.dataset.view;
+          els.viewBtns.forEach((b) => {
+            b.className = b.dataset.view === state.canvasView
+              ? 'view-btn px-2 py-1 rounded-md bg-sky-500/20 text-sky-200'
+              : 'view-btn px-2 py-1 rounded-md text-slate-400 hover:text-slate-200';
+          });
+          drawCanvas();
+        });
+      });
+
+      els.testKeyBtn.addEventListener('click', () => {
+        state.currentHf = 75;
+        state.currentPeakFreq = 4200;
+        emitLetter('key', performance.now(), false);
+      });
+      els.testStepBtn.addEventListener('click', () => {
+        state.currentLf = 78;
+        state.currentPeakFreq = 110;
+        emitLetter('step', performance.now(), false);
+      });
+      els.clearBtn.addEventListener('click', () => {
+        els.output1sText.value = '';
+        els.outputStreamText.value = '';
+        els.liveStreamRibbon.innerHTML = '<span class="text-slate-600 text-sm font-normal">Очищено. Продолжайте печатать или ходить...</span>';
+        els.eventLog.innerHTML = '<div class="text-slate-500">Лог очищен.</div>';
+        state.totalEvents = 0;
+        state.keyCount = 0;
+        state.stepCount = 0;
+        state.recentEmitTimestamps = [];
+        els.totalEventsBadge.textContent = 'Всего букв: 0';
+        els.keyCountBadge.textContent = '⌨️ 0';
+        els.stepCountBadge.textContent = '👣 0';
+        els.liveRateBadge.textContent = '0 букв/сек';
+        resetAllDecks();
+      });
+
+      function copyBox(textarea, label) {
+        if (!textarea.value) return;
+        textarea.select();
+        try {
+          document.execCommand('copy');
+          showMessage(`Поток «${label}» скопирован в буфер обмена.`, 'info');
+        } catch (_) {
+          showMessage(`Не удалось скопировать «${label}».`, 'warn');
+        }
+      }
+      els.copy1sBtn.addEventListener('click', () => copyBox(els.output1sText, '1с'));
+      els.copyStreamBtn.addEventListener('click', () => copyBox(els.outputStreamText, 'Непрерывный поток'));
+
+      window.addEventListener('resize', () => { resizeCanvas(); drawCanvas(); });
+      window.addEventListener('beforeunload', () => {
+        stopMic();
+        stopDemo();
+        if (state.timer1sId) clearInterval(state.timer1sId);
+      });
+
+      resizeCanvas();
+      drawCanvas();
+      updateCycleIndicators();
+      refreshMicrophones();
+      start1sTimer();
+    })();
+  </script>
+</body>
+</html>
