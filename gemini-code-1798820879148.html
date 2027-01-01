@@ -1,0 +1,1440 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ультра-микрофон → Буквы (Скрежет / импульс)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: #1e293b;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: #38bdf8;
+      border: 2px solid #0f172a;
+      margin-top: -6px;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.5);
+    }
+    .glass-card {
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-sky-500/30 selection:text-sky-200">
+  <div class="max-w-6xl mx-auto px-4 py-6 sm:py-8 space-y-6">
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 glass-card rounded-2xl p-5">
+      <div class="space-y-1">
+        <div class="flex items-center gap-2.5">
+          <span id="statusDot" class="inline-block w-3 h-3 rounded-full bg-slate-500 transition-colors"></span>
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white">
+            Ультра-микрофон → Буквы
+          </h1>
+        </div>
+        <p id="statusText" class="text-sm text-slate-400">
+          Детектор пересечения НЧ-порога (rising-edge) + стабильный авто-таймер каждые 8 секунд.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button id="presetScrapeBtn" type="button" class="px-4 py-3 rounded-xl font-semibold text-sm bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/50 transition">
+          🪑 Скрежет / импульс
+        </button>
+        <button id="presetFastBtn" type="button" class="px-4 py-3 rounded-xl font-semibold text-sm bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/50 transition">
+          ⚡ Часто / турбо
+        </button>
+        <button id="toggleMicBtn" type="button" class="px-5 py-3 rounded-xl font-semibold text-sm bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 transition shadow-lg shadow-sky-500/20 flex items-center gap-2">
+          <span id="toggleMicIcon">🎙️</span>
+          <span id="toggleMicLabel">Запустить микрофон</span>
+        </button>
+      </div>
+    </header>
+
+    <div id="messageBox" class="hidden rounded-xl border px-4 py-3 text-sm flex items-start justify-between gap-3 bg-sky-950/80 border-sky-500/50 text-sky-200">
+      <span id="messageText"></span>
+      <button id="closeMessageBtn" type="button" class="text-xs font-mono opacity-80 hover:opacity-100">✕</button>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <section class="lg:col-span-5 glass-card rounded-2xl p-5 space-y-4">
+        <h2 class="text-base font-semibold text-white">Настройки микрофона и детектора</h2>
+
+        <div class="space-y-1">
+          <label for="micSelect" class="block text-xs font-medium text-slate-300">Устройство ввода</label>
+          <select id="micSelect" class="w-full rounded-xl bg-slate-900 border border-slate-700/80 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-400">
+            <option value="">Микрофон по умолчанию</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="space-y-1">
+            <label for="letterSource" class="block text-xs font-medium text-slate-300">Источник букв</label>
+            <select id="letterSource" class="w-full rounded-xl bg-slate-900 border border-slate-700/80 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-400">
+              <option value="deck">Колода без повторов</option>
+              <option value="spectrum">Области спектра (НЧ/СЧ/ВЧ)</option>
+              <option value="bands">Частотные полосы</option>
+              <option value="sequential">По порядку</option>
+            </select>
+          </div>
+          <label class="flex items-center gap-2 rounded-xl bg-slate-900/80 border border-slate-800 px-3 py-2 text-xs text-slate-200 cursor-pointer self-end">
+            <input id="noRepeatToggle" type="checkbox" checked class="accent-sky-400 rounded" />
+            <span>Не повторять подряд</span>
+          </label>
+        </div>
+
+        <div class="rounded-xl bg-slate-900/70 border border-slate-800 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex items-center gap-2 text-xs font-medium text-slate-200 cursor-pointer">
+              <input id="autoTimerToggle" type="checkbox" checked class="accent-sky-400 rounded" />
+              <span>⏱️ Авто-буквы каждые 8 сек</span>
+            </label>
+            <span id="autoCountdownText" class="font-mono text-[11px] text-sky-300">8.0с</span>
+          </div>
+          <label class="flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer">
+            <input id="autoSoundToggle" type="checkbox" class="accent-emerald-400 rounded" />
+            <span>Озвучивать авто-выдачу</span>
+          </label>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <label for="cutoffRange" class="font-medium text-slate-300">Срез НЧ-фильтра (Lowpass)</label>
+            <span id="cutoffValue" class="font-mono text-sky-400 font-semibold">550 Гц</span>
+          </div>
+          <input id="cutoffRange" type="range" min="80" max="1200" step="10" value="550" class="w-full" />
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <label for="gainRange" class="font-medium text-slate-300">Усиление Gain (до 35×)</label>
+            <span id="gainValue" class="font-mono text-sky-400 font-semibold">12.0×</span>
+          </div>
+          <input id="gainRange" type="range" min="1" max="35" step="0.5" value="12" class="w-full" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <label for="lfThresholdRange" class="font-medium text-slate-300">Порог НЧ</label>
+              <span id="lfThresholdValue" class="font-mono text-amber-300 font-semibold">32%</span>
+            </div>
+            <input id="lfThresholdRange" type="range" min="1" max="95" step="1" value="32" class="w-full" />
+          </div>
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <label for="hysteresisRange" class="font-medium text-slate-300">Гистерезис</label>
+              <span id="hysteresisValue" class="font-mono text-emerald-400 font-semibold">8%</span>
+            </div>
+            <input id="hysteresisRange" type="range" min="0" max="30" step="1" value="8" class="w-full" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <label for="cooldownRange" class="font-medium text-slate-300">Cooldown</label>
+              <span id="cooldownValue" class="font-mono text-sky-400 font-semibold">500 мс</span>
+            </div>
+            <input id="cooldownRange" type="range" min="20" max="2000" step="10" value="500" class="w-full" />
+          </div>
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <label for="burstRange" class="font-medium text-slate-300">Мин. всплеск</label>
+              <span id="burstValue" class="font-mono text-amber-300 font-semibold">90 мс</span>
+            </div>
+            <input id="burstRange" type="range" min="0" max="500" step="10" value="90" class="w-full" />
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <label for="gateRange" class="font-medium text-slate-300">Noise Gate (RMS)</label>
+            <span id="gateValue" class="font-mono text-emerald-400 font-semibold">0.015</span>
+          </div>
+          <input id="gateRange" type="range" min="0" max="0.35" step="0.002" value="0.015" class="w-full" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+          <label class="flex items-center gap-2 rounded-xl bg-slate-900/80 border border-slate-800 px-3 py-2 text-xs text-slate-200 cursor-pointer">
+            <input id="noiseSuppressionToggle" type="checkbox" class="accent-sky-400 rounded" />
+            <span>Шумоподавление ОС</span>
+          </label>
+          <label class="flex items-center gap-2 rounded-xl bg-slate-900/80 border border-slate-800 px-3 py-2 text-xs text-slate-200 cursor-pointer">
+            <input id="autoGainToggle" type="checkbox" class="accent-sky-400 rounded" />
+            <span>Авто-усиление ОС</span>
+          </label>
+          <label class="flex items-center gap-2 rounded-xl bg-slate-900/80 border border-slate-800 px-3 py-2 text-xs text-slate-200 cursor-pointer">
+            <input id="highpassToggle" type="checkbox" checked class="accent-sky-400 rounded" />
+            <span>Highpass 45 Гц</span>
+          </label>
+          <label class="flex items-center gap-2 rounded-xl bg-slate-900/80 border border-slate-800 px-3 py-2 text-xs text-slate-200 cursor-pointer">
+            <input id="useFullRmsToggle" type="checkbox" class="accent-emerald-400 rounded" />
+            <span>Учитывать весь звук (RMS)</span>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="space-y-1">
+            <label for="separatorSelect" class="block text-xs font-medium text-slate-300">Разделитель потока</label>
+            <select id="separatorSelect" class="w-full rounded-xl bg-slate-900 border border-slate-700/80 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-400">
+              <option value=" | "> | (вертикальная черта)</option>
+              <option value=" · "> · (точка)</option>
+              <option value=" / "> / (слэш)</option>
+              <option value=" "> пробел</option>
+              <option value="&#10;"> новая строка</option>
+            </select>
+          </div>
+          <button id="resetDecksBtn" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition self-end">
+            🔄 Сбросить циклы (4)
+          </button>
+        </div>
+
+        <div class="rounded-xl bg-slate-900/70 border border-slate-800 p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex items-center gap-2 text-xs font-medium text-slate-200 cursor-pointer">
+              <input id="soundGenToggle" type="checkbox" checked class="accent-emerald-400 rounded" />
+              <span>🔊 Звук при срабатывании</span>
+            </label>
+            <select id="soundPresetSelect" class="rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-emerald-400">
+              <option value="key">⌨️ Клик клавиатуры</option>
+              <option value="step">👣 Шаг по комнате</option>
+              <option value="chord">🎵 Аккорд-отклик</option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-[11px]">
+              <label for="soundVolumeRange" class="text-slate-400">Громкость отклика</label>
+              <span id="soundVolumeValue" class="font-mono text-emerald-300">25%</span>
+            </div>
+            <input id="soundVolumeRange" type="range" min="0" max="100" step="5" value="25" class="w-full" />
+          </div>
+        </div>
+
+        <div class="space-y-2 pt-1">
+          <div class="flex items-center justify-between text-xs font-mono">
+            <span class="text-slate-400">LF / RMS</span>
+            <span id="rmsText" class="text-slate-200">0% / 0.000</span>
+          </div>
+          <div class="relative h-3.5 w-full rounded-full bg-slate-900 overflow-hidden border border-slate-800">
+            <div id="rmsBar" class="h-full w-0 bg-gradient-to-r from-emerald-400 via-sky-400 to-amber-400 transition-[width] duration-75"></div>
+            <div id="gateMarker" class="absolute top-0 bottom-0 w-0.5 bg-amber-300" style="left: 32%;"></div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span id="freqText">Пик: — Гц</span>
+            <span id="gateStateText">НИЖЕ ПОРОГА</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 pt-1">
+          <button id="testCrossingBtn" type="button" class="px-2.5 py-2.5 rounded-xl text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 border border-sky-400/35 transition">
+            ⚡ Тест НЧ
+          </button>
+          <button id="insertLetterBtn" type="button" class="px-2.5 py-2.5 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-400/35 transition">
+            ➕ Буква
+          </button>
+          <button id="clearBtn" type="button" class="px-2.5 py-2.5 rounded-xl text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-500/35 transition">
+            🗑 Очистить
+          </button>
+        </div>
+      </section>
+
+      <section class="lg:col-span-7 space-y-6">
+        <div class="glass-card rounded-2xl p-5 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="space-y-1.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="triggerBadge" class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+                  НИЖЕ ПОРОГА
+                </span>
+                <span id="eventsPerMinBadge" class="text-xs font-mono text-amber-300">Событий/мин: 0</span>
+                <span id="totalEventsBadge" class="text-xs font-mono text-slate-400">Всего: 0</span>
+              </div>
+              <p id="triggerDetail" class="text-xs text-slate-400 font-mono">
+                LF: 0% · порог: 32% (сброс &lt; 24%) · всплеск ≥ 90 мс
+              </p>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5" id="outputModeGroup">
+              <button type="button" data-out="append" class="out-btn px-2.5 py-1.5 rounded-lg text-xs font-medium bg-sky-500/20 text-sky-200 border border-sky-400/40">Слитно</button>
+              <button type="button" data-out="space" class="out-btn px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-300 border border-slate-700">Через пробел</button>
+              <button type="button" data-out="replace" class="out-btn px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-300 border border-slate-700">Заменять</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="rounded-2xl bg-slate-950 border border-sky-400/35 p-3.5 flex flex-col items-center justify-between gap-1.5">
+              <span class="text-[11px] font-medium text-sky-300">Японский (かな/カナ)</span>
+              <div id="letterJp" class="font-mono text-3xl sm:text-4xl font-bold text-white leading-none py-1">—</div>
+              <span id="cycleJp" class="text-[10px] font-mono text-slate-400">цикл 1 · 0/0</span>
+            </div>
+            <div class="rounded-2xl bg-slate-950 border border-emerald-400/35 p-3.5 flex flex-col items-center justify-between gap-1.5">
+              <span class="text-[11px] font-medium text-emerald-300">Английский (A–Z)</span>
+              <div id="letterEn" class="font-mono text-3xl sm:text-4xl font-bold text-white leading-none py-1">—</div>
+              <span id="cycleEn" class="text-[10px] font-mono text-slate-400">цикл 1 · 0/26</span>
+            </div>
+            <div class="rounded-2xl bg-slate-950 border border-amber-400/35 p-3.5 flex flex-col items-center justify-between gap-1.5">
+              <span class="text-[11px] font-medium text-amber-300">Славянский (А–Я)</span>
+              <div id="letterRu" class="font-mono text-3xl sm:text-4xl font-bold text-white leading-none py-1">—</div>
+              <span id="cycleRu" class="text-[10px] font-mono text-slate-400">цикл 1 · 0/32</span>
+            </div>
+            <div class="rounded-2xl bg-slate-950 border border-purple-400/35 p-3.5 flex flex-col items-center justify-between gap-1.5">
+              <span class="text-[11px] font-medium text-purple-300">Арабский (ا–ي)</span>
+              <div id="letterAr" dir="rtl" class="font-mono text-3xl sm:text-4xl font-bold text-white leading-none py-1">—</div>
+              <span id="cycleAr" class="text-[10px] font-mono text-slate-400">цикл 1 · 0/28</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-semibold text-white">Звуковые колебания и детектор</h2>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[11px] font-mono" id="canvasViewGroup">
+                <button type="button" data-view="all" class="view-btn px-2 py-1 rounded-md bg-sky-500/20 text-sky-200">Все</button>
+                <button type="button" data-view="wave" class="view-btn px-2 py-1 rounded-md text-slate-400 hover:text-slate-200">Осциллограф</button>
+                <button type="button" data-view="spec" class="view-btn px-2 py-1 rounded-md text-slate-400 hover:text-slate-200">Спектр</button>
+              </div>
+              <div class="flex items-center gap-2.5 text-[11px] font-mono text-slate-400">
+                <span class="text-emerald-300">— Волна</span>
+                <span class="text-sky-400">— LF</span>
+                <span class="text-purple-400">— RMS</span>
+                <span class="text-rose-400">— Порог захвата</span>
+              </div>
+            </div>
+          </div>
+          <div class="relative w-full h-52 rounded-xl overflow-hidden bg-slate-950 border border-slate-800/90">
+            <canvas id="audioCanvas" class="w-full h-full block cursor-ns-resize touch-none"></canvas>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-5 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-base font-semibold text-white">Сгенерированная строка</h2>
+            <button id="copyBtn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition">
+              Копировать
+            </button>
+          </div>
+
+          <textarea id="outputText" rows="4" placeholder="Параллельные буквы (Японский | Английский | Славянский | Арабский) появятся при пересечении НЧ-порога или каждые 8 секунд..." class="w-full rounded-xl bg-slate-950/90 border border-slate-800 p-4 font-mono text-sm sm:text-base tracking-wider text-sky-100 focus:outline-none focus:border-sky-400 resize-y"></textarea>
+
+          <div class="space-y-1.5">
+            <div class="text-xs font-medium text-slate-400">Лог срабатываний (время, пик LF/RMS, Гц, буква)</div>
+            <div id="eventLog" class="h-36 overflow-y-auto rounded-xl bg-slate-950/80 border border-slate-800/90 p-3 font-mono text-[11px] text-slate-300 space-y-1">
+              <div class="text-slate-500">Ожидание срабатываний...</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const HIRAGANA = 'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん'.split('');
+      const KATAKANA = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン'.split('');
+      const ALPHABETS = {
+        jp: Array.from(new Set([...HIRAGANA, ...KATAKANA])),
+        en: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''),
+        ru: 'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ'.split(''),
+        ar: 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي'.split(''),
+      };
+
+      const SPECTRUM_REGIONS = [
+        { id: 'НЧ', min: 0, max: 550, pool: { jp: 'あいうえおかきくけこさしすせそ'.split(''), en: 'ABCDEFGHI'.split(''), ru: 'АБВГДЕЖЗИЙК'.split(''), ar: 'ابتثجحخدذ'.split('') } },
+        { id: 'СЧ', min: 550, max: 2500, pool: { jp: 'たちつてとなにぬねのはひふへほま'.split(''), en: 'JKLMNOPQRS'.split(''), ru: 'ЛМНОПРСТУФ'.split(''), ar: 'رزسشصضطظع'.split('') } },
+        { id: 'ВЧ', min: 2500, max: 24000, pool: { jp: 'みむめもやゆよらりるれろわをんアイウエオ'.split(''), en: 'TUVWXYZ'.split(''), ru: 'ХЦЧШЩЪЫЬЭЮЯ'.split(''), ar: 'غفقكلمنهوي'.split('') } },
+      ];
+
+      const LOW_BAND_OFFSETS = [45, 120, 190, 260, 340, 430, 550, 720, 950];
+      const HISTORY_LEN = 200;
+      const AUTO_INTERVAL_MS = 8000;
+
+      function createDeckState(pool) {
+        const deck = { pool, remaining: [], cycle: 1, lastLetter: '', seqIndex: 0 };
+        refillDeck(deck);
+        return deck;
+      }
+
+      function refillDeck(deck, avoidLetter = '') {
+        const copy = deck.pool.slice();
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        if (avoidLetter && copy.length > 1 && copy[copy.length - 1] === avoidLetter) {
+          const swapIdx = Math.floor(Math.random() * (copy.length - 1));
+          [copy[copy.length - 1], copy[swapIdx]] = [copy[swapIdx], copy[copy.length - 1]];
+        }
+        deck.remaining = copy;
+      }
+
+      function drawFromDeck(deck, mode, noRepeat, freq) {
+        let letter = '';
+        if (mode === 'sequential') {
+          letter = deck.pool[deck.seqIndex % deck.pool.length];
+          deck.seqIndex += 1;
+          if (noRepeat && letter === deck.lastLetter && deck.pool.length > 1) {
+            letter = deck.pool[deck.seqIndex % deck.pool.length];
+            deck.seqIndex += 1;
+          }
+          deck.lastLetter = letter;
+          return letter;
+        }
+        if (deck.remaining.length === 0) {
+          deck.cycle += 1;
+          refillDeck(deck, noRepeat ? deck.lastLetter : '');
+        }
+        if (mode === 'bands') {
+          let bandIdx = LOW_BAND_OFFSETS.findIndex((minHz, i) => {
+            const maxHz = LOW_BAND_OFFSETS[i + 1] || 1200;
+            return freq >= minHz && freq < maxHz;
+          });
+          if (bandIdx < 0) bandIdx = 0;
+          const pickIdx = bandIdx % deck.remaining.length;
+          letter = deck.remaining.splice(pickIdx, 1)[0];
+        } else {
+          letter = deck.remaining.pop();
+        }
+        if (noRepeat && letter === deck.lastLetter && deck.remaining.length > 0) {
+          const alt = deck.remaining.pop();
+          deck.remaining.unshift(letter);
+          letter = alt;
+        }
+        deck.lastLetter = letter;
+        return letter;
+      }
+
+      function getSpectrumRegion(freq) {
+        const f = Number.isFinite(freq) && freq > 0 ? freq : 220;
+        return SPECTRUM_REGIONS.find((r) => f >= r.min && f < r.max) || SPECTRUM_REGIONS[0];
+      }
+
+      function pickFromSpectrumRegion(lang, region, noRepeat, deck) {
+        const pool = region.pool[lang] || ALPHABETS[lang];
+        if (!pool.length) return drawFromDeck(deck, 'deck', noRepeat, 220);
+        let candidate = pool[Math.floor(Math.random() * pool.length)];
+        if (noRepeat && candidate === deck.lastLetter && pool.length > 1) {
+          const idx = pool.indexOf(candidate);
+          candidate = pool[(idx + 1) % pool.length];
+        }
+        deck.lastLetter = candidate;
+        return candidate;
+      }
+
+      const state = {
+        isRunning: false,
+        outputMode: 'append',
+        letterSource: 'deck',
+        separator: ' | ',
+        noRepeat: true,
+        decks: {
+          jp: createDeckState(ALPHABETS.jp),
+          en: createDeckState(ALPHABETS.en),
+          ru: createDeckState(ALPHABETS.ru),
+          ar: createDeckState(ALPHABETS.ar),
+        },
+        lowFreqCutoff: 550,
+        gain: 12.0,
+        lfThreshold: 32,
+        hysteresis: 8,
+        cooldownMs: 500,
+        minBurstMs: 90,
+        gate: 0.015,
+        wasAboveThreshold: false,
+        aboveStartTime: 0,
+        burstEmitted: false,
+        peakLfDuringBurst: 0,
+        peakRmsDuringBurst: 0,
+        lastCrossingTime: 0,
+        eventTimestamps: [],
+        totalEvents: 0,
+        currentLfLevel: 0,
+        currentRmsLevel: 0,
+        currentPeakFreq: 0,
+        currentSpecPeakFreq: 0,
+        canvasView: 'all',
+        isDraggingCaptureLine: false,
+        lastWave: null,
+        lastSpec: null,
+        soundEnabled: true,
+        soundPreset: 'key',
+        soundVolume: 0.25,
+        synthCtx: null,
+        useFullRms: false,
+        autoTimerEnabled: true,
+        autoSoundEnabled: false,
+        lastAutoEmitEpoch: Date.now(),
+        autoTimerId: null,
+        lfHistory: new Array(HISTORY_LEN).fill(0),
+        rmsHistory: new Array(HISTORY_LEN).fill(0),
+        crossingMarkers: new Array(HISTORY_LEN).fill(false),
+        badgeFlashUntil: 0,
+        audioCtx: null,
+        stream: null,
+        sourceNode: null,
+        highpassNode: null,
+        gainNode: null,
+        lowpassNode: null,
+        analyserFull: null,
+        analyserLow: null,
+        rafId: null,
+      };
+
+      const els = {
+        statusDot: document.getElementById('statusDot'),
+        statusText: document.getElementById('statusText'),
+        presetScrapeBtn: document.getElementById('presetScrapeBtn'),
+        presetFastBtn: document.getElementById('presetFastBtn'),
+        toggleMicBtn: document.getElementById('toggleMicBtn'),
+        toggleMicIcon: document.getElementById('toggleMicIcon'),
+        toggleMicLabel: document.getElementById('toggleMicLabel'),
+        messageBox: document.getElementById('messageBox'),
+        messageText: document.getElementById('messageText'),
+        closeMessageBtn: document.getElementById('closeMessageBtn'),
+        micSelect: document.getElementById('micSelect'),
+        letterSource: document.getElementById('letterSource'),
+        noRepeatToggle: document.getElementById('noRepeatToggle'),
+        autoTimerToggle: document.getElementById('autoTimerToggle'),
+        autoSoundToggle: document.getElementById('autoSoundToggle'),
+        autoCountdownText: document.getElementById('autoCountdownText'),
+        separatorSelect: document.getElementById('separatorSelect'),
+        resetDecksBtn: document.getElementById('resetDecksBtn'),
+        cutoffRange: document.getElementById('cutoffRange'),
+        cutoffValue: document.getElementById('cutoffValue'),
+        gainRange: document.getElementById('gainRange'),
+        gainValue: document.getElementById('gainValue'),
+        lfThresholdRange: document.getElementById('lfThresholdRange'),
+        lfThresholdValue: document.getElementById('lfThresholdValue'),
+        hysteresisRange: document.getElementById('hysteresisRange'),
+        hysteresisValue: document.getElementById('hysteresisValue'),
+        cooldownRange: document.getElementById('cooldownRange'),
+        cooldownValue: document.getElementById('cooldownValue'),
+        burstRange: document.getElementById('burstRange'),
+        burstValue: document.getElementById('burstValue'),
+        gateRange: document.getElementById('gateRange'),
+        gateValue: document.getElementById('gateValue'),
+        gateMarker: document.getElementById('gateMarker'),
+        noiseSuppressionToggle: document.getElementById('noiseSuppressionToggle'),
+        autoGainToggle: document.getElementById('autoGainToggle'),
+        highpassToggle: document.getElementById('highpassToggle'),
+        useFullRmsToggle: document.getElementById('useFullRmsToggle'),
+        soundGenToggle: document.getElementById('soundGenToggle'),
+        soundPresetSelect: document.getElementById('soundPresetSelect'),
+        soundVolumeRange: document.getElementById('soundVolumeRange'),
+        soundVolumeValue: document.getElementById('soundVolumeValue'),
+        rmsText: document.getElementById('rmsText'),
+        rmsBar: document.getElementById('rmsBar'),
+        freqText: document.getElementById('freqText'),
+        gateStateText: document.getElementById('gateStateText'),
+        testCrossingBtn: document.getElementById('testCrossingBtn'),
+        insertLetterBtn: document.getElementById('insertLetterBtn'),
+        clearBtn: document.getElementById('clearBtn'),
+        letterJp: document.getElementById('letterJp'),
+        letterEn: document.getElementById('letterEn'),
+        letterRu: document.getElementById('letterRu'),
+        letterAr: document.getElementById('letterAr'),
+        cycleJp: document.getElementById('cycleJp'),
+        cycleEn: document.getElementById('cycleEn'),
+        cycleRu: document.getElementById('cycleRu'),
+        cycleAr: document.getElementById('cycleAr'),
+        triggerBadge: document.getElementById('triggerBadge'),
+        eventsPerMinBadge: document.getElementById('eventsPerMinBadge'),
+        totalEventsBadge: document.getElementById('totalEventsBadge'),
+        triggerDetail: document.getElementById('triggerDetail'),
+        outBtns: Array.from(document.querySelectorAll('.out-btn')),
+        viewBtns: Array.from(document.querySelectorAll('.view-btn')),
+        canvas: document.getElementById('audioCanvas'),
+        outputText: document.getElementById('outputText'),
+        eventLog: document.getElementById('eventLog'),
+        copyBtn: document.getElementById('copyBtn'),
+      };
+
+      const ctx = els.canvas.getContext('2d');
+
+      function hideMessage() {
+        els.messageBox.classList.add('hidden');
+      }
+
+      function showMessage(text, type = 'info') {
+        els.messageText.textContent = text;
+        const toneClasses =
+          type === 'error'
+            ? 'bg-rose-950/80 border-rose-500/50 text-rose-200'
+            : type === 'warn'
+              ? 'bg-amber-950/80 border-amber-500/50 text-amber-200'
+              : 'bg-sky-950/80 border-sky-500/50 text-sky-200';
+        els.messageBox.className = `rounded-xl border px-4 py-3 text-sm flex items-start justify-between gap-3 ${toneClasses}`;
+      }
+
+      function updateEventsPerMin(now) {
+        const cutoff = now - 60000;
+        state.eventTimestamps = state.eventTimestamps.filter((t) => t >= cutoff);
+        els.eventsPerMinBadge.textContent = `Событий/мин: ${state.eventTimestamps.length}`;
+        els.totalEventsBadge.textContent = `Всего: ${state.totalEvents}`;
+      }
+
+      function updateCycleIndicators() {
+        const map = [
+          ['jp', els.cycleJp],
+          ['en', els.cycleEn],
+          ['ru', els.cycleRu],
+          ['ar', els.cycleAr],
+        ];
+        for (const [key, el] of map) {
+          const d = state.decks[key];
+          const used = d.pool.length - d.remaining.length;
+          el.textContent = `цикл ${d.cycle} · ${used}/${d.pool.length}`;
+        }
+      }
+
+      function resetAllDecks() {
+        state.decks.jp = createDeckState(ALPHABETS.jp);
+        state.decks.en = createDeckState(ALPHABETS.en);
+        state.decks.ru = createDeckState(ALPHABETS.ru);
+        state.decks.ar = createDeckState(ALPHABETS.ar);
+        updateCycleIndicators();
+        showMessage('Колоды всех 4 алфавитов перемешаны и сброшены в цикл 1.', 'info');
+      }
+
+      function logEvent(lfPeak, rmsPeak, hz, bundle, note) {
+        const ts = new Date().toLocaleTimeString('ru-RU', { hour12: false });
+        const line = document.createElement('div');
+        line.textContent = `[${ts}] LF ${lfPeak.toFixed(0)}% · RMS ${rmsPeak.toFixed(3)} · ${Math.round(hz)} Гц → ${bundle.jp} | ${bundle.en} | ${bundle.ru} | ${bundle.ar} (${note})`;
+        if (els.eventLog.firstElementChild && els.eventLog.firstElementChild.textContent.includes('Ожидание')) {
+          els.eventLog.innerHTML = '';
+        }
+        els.eventLog.prepend(line);
+        while (els.eventLog.children.length > 100) {
+          els.eventLog.removeChild(els.eventLog.lastElementChild);
+        }
+      }
+
+      function pickParallelLetters(freq) {
+        if (state.letterSource === 'spectrum') {
+          const region = getSpectrumRegion(freq);
+          return {
+            jp: pickFromSpectrumRegion('jp', region, state.noRepeat, state.decks.jp),
+            en: pickFromSpectrumRegion('en', region, state.noRepeat, state.decks.en),
+            ru: pickFromSpectrumRegion('ru', region, state.noRepeat, state.decks.ru),
+            ar: pickFromSpectrumRegion('ar', region, state.noRepeat, state.decks.ar),
+            regionId: region.id,
+          };
+        }
+        return {
+          jp: drawFromDeck(state.decks.jp, state.letterSource, state.noRepeat, freq),
+          en: drawFromDeck(state.decks.en, state.letterSource, state.noRepeat, freq),
+          ru: drawFromDeck(state.decks.ru, state.letterSource, state.noRepeat, freq),
+          ar: drawFromDeck(state.decks.ar, state.letterSource, state.noRepeat, freq),
+          regionId: '',
+        };
+      }
+
+      function appendBundleToOutput(bundle) {
+        const sep = state.separator;
+        const formatted = `${bundle.jp} | ${bundle.en} | ${bundle.ru} | ${bundle.ar}`;
+        const cur = els.outputText.value;
+        if (state.outputMode === 'replace') {
+          els.outputText.value = formatted;
+        } else if (state.outputMode === 'space') {
+          els.outputText.value = cur ? `${cur} ${formatted}` : formatted;
+        } else {
+          els.outputText.value = cur ? `${cur}${sep}${formatted}` : formatted;
+        }
+        els.outputText.scrollTop = els.outputText.scrollHeight;
+      }
+
+      function playTriggerSound(hz = 220) {
+        if (!state.soundEnabled || state.soundVolume <= 0) return;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!state.synthCtx) state.synthCtx = new AudioCtx();
+          const sctx = state.synthCtx;
+          if (sctx.state === 'suspended') sctx.resume().catch(() => {});
+
+          const now = sctx.currentTime;
+          const vol = state.soundVolume;
+
+          if (state.soundPreset === 'step') {
+            const osc = sctx.createOscillator();
+            const gain = sctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(135, now);
+            osc.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(vol * 0.9, now + 0.01);
+            gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+            osc.connect(gain);
+            gain.connect(sctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.17);
+          } else if (state.soundPreset === 'chord') {
+            const base = Math.max(180, Math.min(620, hz || 320));
+            [1, 1.25, 1.5].forEach((mult, idx) => {
+              const osc = sctx.createOscillator();
+              const gain = sctx.createGain();
+              osc.type = 'triangle';
+              osc.frequency.setValueAtTime(base * mult, now + idx * 0.02);
+              gain.gain.setValueAtTime(0.001, now + idx * 0.02);
+              gain.gain.linearRampToValueAtTime(vol * 0.35, now + idx * 0.02 + 0.015);
+              gain.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.02 + 0.24);
+              osc.connect(gain);
+              gain.connect(sctx.destination);
+              osc.start(now + idx * 0.02);
+              osc.stop(now + idx * 0.02 + 0.25);
+            });
+          } else {
+            const len = Math.floor(sctx.sampleRate * 0.035);
+            const buf = sctx.createBuffer(1, len, sctx.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) {
+              data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.28));
+            }
+            const noise = sctx.createBufferSource();
+            noise.buffer = buf;
+
+            const filter = sctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(1900, now);
+            filter.Q.setValueAtTime(2.2, now);
+
+            const gain = sctx.createGain();
+            gain.gain.setValueAtTime(vol * 0.85, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+
+            noise.connect(filter);
+            filter.connect(gain);
+            gain.connect(sctx.destination);
+            noise.start(now);
+          }
+        } catch (_) {}
+      }
+
+      function emitCrossingLetter(lfPeak, rmsPeak, hz, now, note = 'rising-edge', playSound = true) {
+        const freqForPick = state.letterSource === 'spectrum'
+          ? (state.currentSpecPeakFreq || hz)
+          : hz;
+        const bundle = pickParallelLetters(freqForPick);
+        state.totalEvents += 1;
+        state.eventTimestamps.push(now);
+        state.lastCrossingTime = now;
+        state.badgeFlashUntil = now + 260;
+
+        els.letterJp.textContent = bundle.jp;
+        els.letterEn.textContent = bundle.en;
+        els.letterRu.textContent = bundle.ru;
+        els.letterAr.textContent = bundle.ar;
+
+        updateCycleIndicators();
+        appendBundleToOutput(bundle);
+        if (playSound) playTriggerSound(freqForPick);
+        updateEventsPerMin(now);
+        const fullNote = bundle.regionId ? `${note}, spec:${bundle.regionId}` : note;
+        logEvent(lfPeak, rmsPeak, freqForPick, bundle, fullNote);
+      }
+
+      function startAutoTimer() {
+        stopAutoTimer();
+        state.lastAutoEmitEpoch = Date.now();
+        state.autoTimerId = setInterval(() => {
+          const nowEpoch = Date.now();
+          if (!state.autoTimerEnabled) {
+            els.autoCountdownText.textContent = 'выкл';
+            return;
+          }
+          const elapsed = nowEpoch - state.lastAutoEmitEpoch;
+          if (elapsed >= AUTO_INTERVAL_MS) {
+            const missedSteps = Math.max(1, Math.floor(elapsed / AUTO_INTERVAL_MS));
+            state.lastAutoEmitEpoch += missedSteps * AUTO_INTERVAL_MS;
+            if (nowEpoch - state.lastAutoEmitEpoch >= AUTO_INTERVAL_MS) {
+              state.lastAutoEmitEpoch = nowEpoch;
+            }
+            emitCrossingLetter(
+              state.currentLfLevel || 0,
+              state.currentRmsLevel || 0,
+              state.currentPeakFreq || 0,
+              performance.now(),
+              'авто 8с',
+              state.autoSoundEnabled
+            );
+          }
+          const leftMs = Math.max(0, AUTO_INTERVAL_MS - (Date.now() - state.lastAutoEmitEpoch));
+          els.autoCountdownText.textContent = `${(leftMs / 1000).toFixed(1)}с`;
+        }, 200);
+      }
+
+      function stopAutoTimer() {
+        if (state.autoTimerId) {
+          clearInterval(state.autoTimerId);
+          state.autoTimerId = null;
+        }
+      }
+
+      function updateTriggerBadges(now) {
+        const resetPct = Math.max(0, state.lfThreshold - state.hysteresis);
+        els.triggerDetail.textContent = `LF: ${state.currentLfLevel.toFixed(0)}% · порог: ${state.lfThreshold}% (сброс < ${resetPct}%) · всплеск ≥ ${state.minBurstMs} мс`;
+
+        if (now < state.badgeFlashUntil) {
+          els.triggerBadge.textContent = 'БУКВА СГЕНЕРИРОВАНА';
+          els.triggerBadge.className = 'px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-emerald-500/25 text-emerald-200 border border-emerald-400/60';
+        } else if (state.wasAboveThreshold) {
+          els.triggerBadge.textContent = 'ВСПЛЕСК / ОЖИДАНИЕ СБРОСА';
+          els.triggerBadge.className = 'px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-amber-500/20 text-amber-200 border border-amber-400/50';
+        } else {
+          els.triggerBadge.textContent = 'НИЖЕ ПОРОГА';
+          els.triggerBadge.className = 'px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700';
+        }
+      }
+
+      function syncSlidersFromState() {
+        els.cutoffRange.value = state.lowFreqCutoff;
+        els.cutoffValue.textContent = `${state.lowFreqCutoff} Гц`;
+        els.gainRange.value = state.gain;
+        els.gainValue.textContent = `${state.gain.toFixed(1)}×`;
+        els.lfThresholdRange.value = state.lfThreshold;
+        els.lfThresholdValue.textContent = `${state.lfThreshold}%`;
+        els.gateMarker.style.left = `${state.lfThreshold}%`;
+        els.hysteresisRange.value = state.hysteresis;
+        els.hysteresisValue.textContent = `${state.hysteresis}%`;
+        els.cooldownRange.value = state.cooldownMs;
+        els.cooldownValue.textContent = `${state.cooldownMs} мс`;
+        els.burstRange.value = state.minBurstMs;
+        els.burstValue.textContent = `${state.minBurstMs} мс`;
+        els.gateRange.value = state.gate;
+        els.gateValue.textContent = state.gate.toFixed(3);
+        els.useFullRmsToggle.checked = state.useFullRms;
+      }
+
+      function applyScrapePreset() {
+        state.lowFreqCutoff = 550;
+        state.gain = 14.0;
+        state.lfThreshold = 28;
+        state.hysteresis = 9;
+        state.cooldownMs = 500;
+        state.minBurstMs = 90;
+        state.gate = 0.015;
+        syncSlidersFromState();
+        updateFilterNodes();
+        updateTriggerBadges(performance.now());
+        showMessage('Применён пресет «Скрежет / импульс»: Lowpass 550 Гц, Gain 14×, порог 28%, гистерезис 9%, cooldown 500 мс, всплеск ≥ 90 мс.', 'info');
+      }
+
+      function applyFastPreset() {
+        state.lowFreqCutoff = 1200;
+        state.gain = 26.0;
+        state.lfThreshold = 8;
+        state.hysteresis = 2;
+        state.cooldownMs = 70;
+        state.minBurstMs = 0;
+        state.gate = 0.002;
+        state.useFullRms = true;
+        syncSlidersFromState();
+        updateFilterNodes();
+        updateTriggerBadges(performance.now());
+        showMessage('Применён пресет «Часто / турбо»: порог 8%, cooldown 70 мс, всплеск 0 мс, Gain 26×, включён учёт всего звука (RMS).', 'info');
+      }
+
+      function resizeCanvas() {
+        const rect = els.canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        els.canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+        els.canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function drawSpectrumCaptureLine(w, h) {
+        const threshY = h - (state.lfThreshold / 100) * h;
+        const resetPct = Math.max(0, state.lfThreshold - state.hysteresis);
+        const resetY = h - (resetPct / 100) * h;
+
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.10)';
+        ctx.fillRect(0, threshY, w, Math.max(1, resetY - threshY));
+
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.95)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(0, threshY);
+        ctx.lineTo(w, threshY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = 'rgba(254, 202, 202, 0.95)';
+        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillText(`захват ≥ ${state.lfThreshold}% (тяните линию)`, 8, Math.max(12, threshY - 6));
+      }
+
+      function drawCanvas() {
+        const w = els.canvas.clientWidth;
+        const h = els.canvas.clientHeight;
+        ctx.clearRect(0, 0, w, h);
+
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+        ctx.lineWidth = 1;
+        for (let i = 1; i < 4; i++) {
+          const gy = (h / 4) * i;
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(w, gy);
+          ctx.stroke();
+        }
+
+        if (state.lastSpec && (state.canvasView === 'spec' || state.canvasView === 'all')) {
+          const bins = state.lastSpec.length;
+          const barStep = Math.max(1, Math.floor(bins / Math.min(bins, 160)));
+          const cols = Math.ceil(bins / barStep);
+          const barW = w / cols;
+          const threshNorm = state.lfThreshold / 100;
+          for (let i = 0, col = 0; i < bins; i += barStep, col++) {
+            const db = state.lastSpec[i];
+            const norm = Math.max(0, Math.min(1, (db + 105) / 85));
+            const bh = norm * h;
+            const aboveCapture = state.canvasView === 'spec' && norm >= threshNorm;
+            ctx.fillStyle = aboveCapture
+              ? 'rgba(251, 113, 133, 0.85)'
+              : (state.canvasView === 'spec' ? 'rgba(56, 189, 248, 0.42)' : 'rgba(56, 189, 248, 0.14)');
+            ctx.fillRect(col * barW, h - bh, Math.max(1, barW - 1), bh);
+          }
+        }
+
+        if (state.lastWave && (state.canvasView === 'wave' || state.canvasView === 'all')) {
+          const midY = h * 0.5;
+          const amp = h * (state.canvasView === 'wave' ? 0.46 : 0.28);
+          ctx.strokeStyle = state.canvasView === 'wave' ? '#34d399' : 'rgba(52, 211, 153, 0.65)';
+          ctx.lineWidth = state.canvasView === 'wave' ? 2 : 1.25;
+          ctx.beginPath();
+          const len = state.lastWave.length;
+          const stride = Math.max(1, Math.floor(len / Math.max(1, w)));
+          for (let i = 0, px = 0; i < len; i += stride, px++) {
+            const x = (px / Math.max(1, Math.floor(len / stride) - 1)) * w;
+            const sample = Math.max(-1.5, Math.min(1.5, state.lastWave[i]));
+            const y = midY - sample * amp;
+            if (px === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+
+        if (state.canvasView === 'spec') {
+          drawSpectrumCaptureLine(w, h);
+          return;
+        }
+
+        const threshY = h - (state.lfThreshold / 100) * h;
+        const resetPct = Math.max(0, state.lfThreshold - state.hysteresis);
+        const resetY = h - (resetPct / 100) * h;
+
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.10)';
+        ctx.fillRect(0, threshY, w, Math.max(1, resetY - threshY));
+
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(0, threshY);
+        ctx.lineTo(w, threshY);
+        ctx.stroke();
+
+        const stepX = w / Math.max(1, HISTORY_LEN - 1);
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.75)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let i = 0; i < HISTORY_LEN; i++) {
+          const y = h - (state.rmsHistory[i] / 100) * h;
+          if (i === 0) ctx.moveTo(0, y);
+          else ctx.lineTo(i * stepX, y);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i < HISTORY_LEN; i++) {
+          const y = h - (state.lfHistory[i] / 100) * h;
+          if (i === 0) ctx.moveTo(0, y);
+          else ctx.lineTo(i * stepX, y);
+        }
+        ctx.stroke();
+
+        for (let i = 0; i < HISTORY_LEN; i++) {
+          if (!state.crossingMarkers[i]) continue;
+          const x = i * stepX;
+          const y = h - (state.lfHistory[i] / 100) * h;
+          ctx.fillStyle = '#34d399';
+          ctx.beginPath();
+          ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function computeLowBand(freqData, sampleRate, fftSize) {
+        const nyquist = sampleRate / 2;
+        const minBin = Math.max(1, Math.floor((45 / nyquist) * freqData.length));
+        const maxBin = Math.min(freqData.length - 1, Math.floor((state.lowFreqCutoff / nyquist) * freqData.length));
+        let sum = 0;
+        let count = 0;
+        let peakDb = -Infinity;
+        let peakBin = -1;
+        for (let i = minBin; i <= maxBin; i++) {
+          const db = freqData[i];
+          if (db > peakDb) {
+            peakDb = db;
+            peakBin = i;
+          }
+          sum += Math.pow(10, db / 20);
+          count += 1;
+        }
+
+        let specPeakDb = -Infinity;
+        let specPeakBin = -1;
+        let specAboveCount = 0;
+        const threshDb = -105 + (state.lfThreshold / 100) * 85;
+        for (let i = 1; i < freqData.length; i++) {
+          const db = freqData[i];
+          if (db > specPeakDb) {
+            specPeakDb = db;
+            specPeakBin = i;
+          }
+          if (db >= threshDb) specAboveCount += 1;
+        }
+
+        const specPeakNorm = Math.max(0, Math.min(100, ((specPeakDb + 105) / 85) * 100));
+
+        return {
+          avgLinear: count > 0 ? sum / count : 0,
+          peakFreq: peakBin > 0 ? (peakBin * sampleRate) / fftSize : 0,
+          specPeakFreq: specPeakBin > 0 ? (specPeakBin * sampleRate) / fftSize : 0,
+          specPeakNorm,
+          specAboveCount,
+        };
+      }
+
+      function processFrame(lfLevel, fullRms, peakFreq, now) {
+        const rmsPercent = Math.min(100, fullRms * 340);
+        const signalLevel = state.useFullRms ? Math.max(lfLevel, rmsPercent) : lfLevel;
+
+        state.currentLfLevel = signalLevel;
+        state.currentRmsLevel = fullRms;
+        state.currentPeakFreq = peakFreq;
+
+        const resetLevel = Math.max(0, state.lfThreshold - state.hysteresis);
+        const gateOk = fullRms >= state.gate;
+        const above = gateOk && signalLevel >= state.lfThreshold;
+        let markerHere = false;
+
+        if (above) {
+          if (!state.wasAboveThreshold) {
+            state.wasAboveThreshold = true;
+            state.aboveStartTime = now;
+            state.burstEmitted = false;
+            state.peakLfDuringBurst = signalLevel;
+            state.peakRmsDuringBurst = fullRms;
+          } else {
+            state.peakLfDuringBurst = Math.max(state.peakLfDuringBurst, signalLevel);
+            state.peakRmsDuringBurst = Math.max(state.peakRmsDuringBurst, fullRms);
+          }
+
+          const burstDuration = now - state.aboveStartTime;
+          if (!state.burstEmitted && burstDuration >= state.minBurstMs && now - state.lastCrossingTime >= state.cooldownMs) {
+            state.burstEmitted = true;
+            markerHere = true;
+            emitCrossingLetter(state.peakLfDuringBurst, state.peakRmsDuringBurst, peakFreq, now, `всплеск ${Math.round(burstDuration)}мс`, true);
+          }
+        } else if (state.wasAboveThreshold && (signalLevel < resetLevel || !gateOk)) {
+          state.wasAboveThreshold = false;
+          state.burstEmitted = false;
+        }
+
+        state.lfHistory.push(signalLevel);
+        state.lfHistory.shift();
+        state.rmsHistory.push(Math.min(100, fullRms * 260));
+        state.rmsHistory.shift();
+        state.crossingMarkers.push(markerHere);
+        state.crossingMarkers.shift();
+
+        updateEventsPerMin(now);
+        updateTriggerBadges(now);
+        return signalLevel;
+      }
+
+      function audioLoop(now) {
+        if (!state.isRunning || !state.analyserLow || !state.analyserFull) return;
+
+        const lowTime = new Float32Array(state.analyserLow.fftSize);
+        const fullTime = new Float32Array(state.analyserFull.fftSize);
+        const lowFreq = new Float32Array(state.analyserLow.frequencyBinCount);
+        const fullFreq = new Float32Array(state.analyserFull.frequencyBinCount);
+        state.analyserLow.getFloatTimeDomainData(lowTime);
+        state.analyserFull.getFloatTimeDomainData(fullTime);
+        state.analyserLow.getFloatFrequencyData(lowFreq);
+        state.analyserFull.getFloatFrequencyData(fullFreq);
+
+        state.lastWave = fullTime;
+        state.lastSpec = fullFreq;
+
+        let sumLow = 0;
+        for (let i = 0; i < lowTime.length; i++) sumLow += lowTime[i] * lowTime[i];
+        const lowRms = Math.sqrt(sumLow / lowTime.length);
+
+        let sumFull = 0;
+        for (let i = 0; i < fullTime.length; i++) sumFull += fullTime[i] * fullTime[i];
+        const fullRms = Math.sqrt(sumFull / fullTime.length);
+
+        const { avgLinear, peakFreq, specPeakFreq, specPeakNorm } = computeLowBand(lowFreq, state.audioCtx.sampleRate, state.analyserLow.fftSize);
+        state.currentSpecPeakFreq = specPeakFreq;
+        const lfRaw = Math.max(0, Math.min(100, Math.max(lowRms, avgLinear * 1.35) * 260));
+        const lfLevel = state.canvasView === 'spec' ? Math.max(lfRaw, specPeakNorm) : lfRaw;
+
+        const signalLevel = processFrame(lfLevel, fullRms, peakFreq, now);
+
+        els.rmsText.textContent = `${signalLevel.toFixed(0)}% / ${fullRms.toFixed(3)}`;
+        els.rmsBar.style.width = `${signalLevel}%`;
+        const shownHz = state.letterSource === 'spectrum' ? specPeakFreq : peakFreq;
+        els.freqText.textContent = shownHz > 0 ? `Пик: ${Math.round(shownHz)} Гц` : 'Пик: — Гц';
+        const isAbove = fullRms >= state.gate && signalLevel >= state.lfThreshold;
+        els.gateStateText.textContent = isAbove ? 'ВЫШЕ ПОРОГА' : 'НИЖЕ ПОРОГА';
+        els.gateStateText.className = isAbove ? 'text-emerald-400 font-semibold' : 'text-slate-400';
+
+        drawCanvas();
+        state.rafId = requestAnimationFrame(audioLoop);
+      }
+
+      async function refreshMicrophones() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const inputs = devices.filter((d) => d.kind === 'audioinput');
+          const cur = els.micSelect.value;
+          els.micSelect.innerHTML = '<option value="">Микрофон по умолчанию</option>';
+          inputs.forEach((d, idx) => {
+            const opt = document.createElement('option');
+            opt.value = d.deviceId;
+            opt.textContent = d.label || `Микрофон #${idx + 1}`;
+            els.micSelect.appendChild(opt);
+          });
+          if (cur) els.micSelect.value = cur;
+        } catch (_) {}
+      }
+
+      function updateFilterNodes() {
+        if (state.gainNode) state.gainNode.gain.value = state.gain;
+        if (state.lowpassNode) state.lowpassNode.frequency.value = state.lowFreqCutoff;
+        if (state.highpassNode) state.highpassNode.frequency.value = els.highpassToggle.checked ? 45 : 1;
+        if (state.isRunning) {
+          els.statusText.textContent = `Активен · 45 Гц → Gain ${state.gain.toFixed(1)}× → Lowpass ${state.lowFreqCutoff} Гц`;
+        }
+      }
+
+      async function startMic() {
+        hideMessage();
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              deviceId: els.micSelect.value ? { exact: els.micSelect.value } : undefined,
+              noiseSuppression: els.noiseSuppressionToggle.checked,
+              autoGainControl: els.autoGainToggle.checked,
+              echoCancellation: false,
+            },
+          });
+
+          const audioCtx = new AudioCtx();
+          if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+          const sourceNode = audioCtx.createMediaStreamSource(stream);
+          const highpassNode = audioCtx.createBiquadFilter();
+          highpassNode.type = 'highpass';
+          highpassNode.frequency.value = els.highpassToggle.checked ? 45 : 1;
+
+          const gainNode = audioCtx.createGain();
+          gainNode.gain.value = state.gain;
+
+          const lowpassNode = audioCtx.createBiquadFilter();
+          lowpassNode.type = 'lowpass';
+          lowpassNode.frequency.value = state.lowFreqCutoff;
+
+          const analyserFull = audioCtx.createAnalyser();
+          analyserFull.fftSize = 2048;
+          analyserFull.smoothingTimeConstant = 0.65;
+
+          const analyserLow = audioCtx.createAnalyser();
+          analyserLow.fftSize = 2048;
+          analyserLow.smoothingTimeConstant = 0.65;
+
+          sourceNode.connect(highpassNode);
+          highpassNode.connect(gainNode);
+          gainNode.connect(analyserFull);
+          gainNode.connect(lowpassNode);
+          lowpassNode.connect(analyserLow);
+
+          state.stream = stream;
+          state.audioCtx = audioCtx;
+          state.sourceNode = sourceNode;
+          state.highpassNode = highpassNode;
+          state.gainNode = gainNode;
+          state.lowpassNode = lowpassNode;
+          state.analyserFull = analyserFull;
+          state.analyserLow = analyserLow;
+          state.isRunning = true;
+
+          await refreshMicrophones();
+
+          els.statusDot.className = 'inline-block w-3 h-3 rounded-full bg-emerald-400 animate-pulse';
+          updateFilterNodes();
+          els.toggleMicBtn.className = 'px-5 py-3 rounded-xl font-semibold text-sm bg-rose-500 hover:bg-rose-400 text-white transition shadow-lg shadow-rose-500/20 flex items-center gap-2';
+          els.toggleMicIcon.textContent = '⏹️';
+          els.toggleMicLabel.textContent = 'Остановить';
+
+          resizeCanvas();
+          state.rafId = requestAnimationFrame(audioLoop);
+        } catch (err) {
+          showMessage(`Ошибка микрофона: ${err.message || err}. Авто-таймер 8с и «⚡ Тест НЧ» продолжают работать.`, 'error');
+        }
+      }
+
+      function stopMic() {
+        state.isRunning = false;
+        if (state.rafId) cancelAnimationFrame(state.rafId);
+        state.rafId = null;
+        if (state.stream) state.stream.getTracks().forEach((t) => t.stop());
+        state.stream = null;
+        if (state.audioCtx) state.audioCtx.close().catch(() => {});
+        state.audioCtx = null;
+        state.wasAboveThreshold = false;
+        state.burstEmitted = false;
+
+        els.statusDot.className = 'inline-block w-3 h-3 rounded-full bg-slate-500';
+        els.statusText.textContent = 'Микрофон остановлен (авто-таймер 8с активен).';
+        els.toggleMicBtn.className = 'px-5 py-3 rounded-xl font-semibold text-sm bg-sky-500 hover:bg-sky-400 text-slate-950 transition shadow-lg shadow-sky-500/20 flex items-center gap-2';
+        els.toggleMicIcon.textContent = '🎙️';
+        els.toggleMicLabel.textContent = 'Запустить микрофон';
+        els.rmsBar.style.width = '0%';
+        els.rmsText.textContent = '0% / 0.000';
+        els.freqText.textContent = 'Пик: — Гц';
+        els.gateStateText.textContent = 'НИЖЕ ПОРОГА';
+        updateTriggerBadges(performance.now());
+      }
+
+      function runCrossingTest() {
+        const now = performance.now();
+        const peak = Math.min(state.lfThreshold + 26, 98);
+        const rmsPeak = Math.max(state.gate + 0.08, 0.14);
+        const hz = state.letterSource === 'spectrum' ? 1450 : Math.min(state.lowFreqCutoff - 40, 320);
+        state.currentSpecPeakFreq = hz;
+
+        const synthWave = new Float32Array(512);
+        const synthSpec = new Float32Array(256).fill(-95);
+        for (let i = 0; i < synthWave.length; i++) {
+          const env = Math.sin((i / synthWave.length) * Math.PI);
+          synthWave[i] = env * (0.65 * Math.sin(i * 0.24) + 0.35 * (Math.random() * 2 - 1));
+        }
+        for (let i = 2; i < 90; i++) synthSpec[i] = -38 - i * 0.45;
+        state.lastWave = synthWave;
+        state.lastSpec = synthSpec;
+
+        state.wasAboveThreshold = false;
+        state.lastCrossingTime = 0;
+        state.burstEmitted = false;
+        processFrame(peak, rmsPeak, Math.max(55, hz), now);
+        processFrame(peak, rmsPeak, Math.max(55, hz), now + Math.max(state.minBurstMs + 20, 120));
+        els.rmsBar.style.width = `${peak}%`;
+        els.rmsText.textContent = `${peak.toFixed(0)}% / ${rmsPeak.toFixed(3)}`;
+        drawCanvas();
+      }
+
+      function setThresholdFromCanvasPointer(clientY) {
+        const rect = els.canvas.getBoundingClientRect();
+        const y = Math.max(0, Math.min(rect.height, clientY - rect.top));
+        const pct = Math.max(1, Math.min(95, Math.round((1 - y / rect.height) * 100)));
+        state.lfThreshold = pct;
+        els.lfThresholdRange.value = pct;
+        els.lfThresholdValue.textContent = `${pct}%`;
+        els.gateMarker.style.left = `${pct}%`;
+        updateTriggerBadges(performance.now());
+        drawCanvas();
+      }
+
+      els.canvas.addEventListener('pointerdown', (e) => {
+        if (state.canvasView !== 'spec') return;
+        state.isDraggingCaptureLine = true;
+        els.canvas.setPointerCapture(e.pointerId);
+        setThresholdFromCanvasPointer(e.clientY);
+      });
+      els.canvas.addEventListener('pointermove', (e) => {
+        if (!state.isDraggingCaptureLine) return;
+        setThresholdFromCanvasPointer(e.clientY);
+      });
+      els.canvas.addEventListener('pointerup', () => {
+        state.isDraggingCaptureLine = false;
+      });
+      els.canvas.addEventListener('pointercancel', () => {
+        state.isDraggingCaptureLine = false;
+      });
+
+      els.presetScrapeBtn.addEventListener('click', applyScrapePreset);
+      els.presetFastBtn.addEventListener('click', applyFastPreset);
+      els.toggleMicBtn.addEventListener('click', () => (state.isRunning ? stopMic() : startMic()));
+      els.closeMessageBtn.addEventListener('click', hideMessage);
+
+      els.letterSource.addEventListener('change', (e) => { state.letterSource = e.target.value; });
+      els.noRepeatToggle.addEventListener('change', (e) => { state.noRepeat = e.target.checked; });
+      els.autoTimerToggle.addEventListener('change', (e) => {
+        state.autoTimerEnabled = e.target.checked;
+        if (state.autoTimerEnabled) {
+          state.lastAutoEmitEpoch = Date.now();
+        } else {
+          els.autoCountdownText.textContent = 'выкл';
+        }
+      });
+      els.autoSoundToggle.addEventListener('change', (e) => { state.autoSoundEnabled = e.target.checked; });
+      els.separatorSelect.addEventListener('change', (e) => { state.separator = e.target.value; });
+      els.resetDecksBtn.addEventListener('click', resetAllDecks);
+      els.useFullRmsToggle.addEventListener('change', (e) => { state.useFullRms = e.target.checked; });
+      els.soundGenToggle.addEventListener('change', (e) => { state.soundEnabled = e.target.checked; });
+      els.soundPresetSelect.addEventListener('change', (e) => { state.soundPreset = e.target.value; });
+      els.soundVolumeRange.addEventListener('input', (e) => {
+        const pct = parseInt(e.target.value, 10);
+        state.soundVolume = pct / 100;
+        els.soundVolumeValue.textContent = `${pct}%`;
+      });
+
+      els.cutoffRange.addEventListener('input', (e) => {
+        state.lowFreqCutoff = parseInt(e.target.value, 10);
+        els.cutoffValue.textContent = `${state.lowFreqCutoff} Гц`;
+        updateFilterNodes();
+      });
+      els.gainRange.addEventListener('input', (e) => {
+        state.gain = parseFloat(e.target.value);
+        els.gainValue.textContent = `${state.gain.toFixed(1)}×`;
+        updateFilterNodes();
+      });
+      els.lfThresholdRange.addEventListener('input', (e) => {
+        state.lfThreshold = parseInt(e.target.value, 10);
+        els.lfThresholdValue.textContent = `${state.lfThreshold}%`;
+        els.gateMarker.style.left = `${state.lfThreshold}%`;
+        updateTriggerBadges(performance.now());
+        drawCanvas();
+      });
+      els.hysteresisRange.addEventListener('input', (e) => {
+        state.hysteresis = parseInt(e.target.value, 10);
+        els.hysteresisValue.textContent = `${state.hysteresis}%`;
+        updateTriggerBadges(performance.now());
+        drawCanvas();
+      });
+      els.cooldownRange.addEventListener('input', (e) => {
+        state.cooldownMs = parseInt(e.target.value, 10);
+        els.cooldownValue.textContent = `${state.cooldownMs} мс`;
+      });
+      els.burstRange.addEventListener('input', (e) => {
+        state.minBurstMs = parseInt(e.target.value, 10);
+        els.burstValue.textContent = `${state.minBurstMs} мс`;
+        updateTriggerBadges(performance.now());
+      });
+      els.gateRange.addEventListener('input', (e) => {
+        state.gate = parseFloat(e.target.value);
+        els.gateValue.textContent = state.gate.toFixed(3);
+      });
+      els.highpassToggle.addEventListener('change', updateFilterNodes);
+
+      els.viewBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.canvasView = btn.dataset.view;
+          els.viewBtns.forEach((b) => {
+            const active = b.dataset.view === state.canvasView;
+            b.className = active
+              ? 'view-btn px-2 py-1 rounded-md bg-sky-500/20 text-sky-200'
+              : 'view-btn px-2 py-1 rounded-md text-slate-400 hover:text-slate-200';
+          });
+          if (state.canvasView === 'spec') {
+            state.letterSource = 'spectrum';
+            els.letterSource.value = 'spectrum';
+            showMessage('Режим «Спектр»: буквы берутся из области спектра (НЧ/СЧ/ВЧ) по текущим НЧ-порогам. Линию захвата можно тянуть мышкой.', 'info');
+          }
+          drawCanvas();
+        });
+      });
+
+      els.outBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.outputMode = btn.dataset.out;
+          els.outBtns.forEach((b) => {
+            const active = b.dataset.out === state.outputMode;
+            b.className = active
+              ? 'out-btn px-2.5 py-1.5 rounded-lg text-xs font-medium bg-sky-500/20 text-sky-200 border border-sky-400/40'
+              : 'out-btn px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-300 border border-slate-700';
+          });
+        });
+      });
+
+      els.testCrossingBtn.addEventListener('click', runCrossingTest);
+      els.insertLetterBtn.addEventListener('click', () => {
+        const now = performance.now();
+        emitCrossingLetter(state.currentLfLevel || 45, state.currentRmsLevel || 0.08, state.currentPeakFreq || 220, now, 'ручная', true);
+      });
+
+      els.clearBtn.addEventListener('click', () => {
+        els.outputText.value = '';
+        state.totalEvents = 0;
+        state.eventTimestamps = [];
+        els.letterJp.textContent = '—';
+        els.letterEn.textContent = '—';
+        els.letterRu.textContent = '—';
+        els.letterAr.textContent = '—';
+        resetAllDecks();
+        els.eventLog.innerHTML = '<div class="text-slate-500">Очищено.</div>';
+        updateEventsPerMin(performance.now());
+      });
+
+      els.copyBtn.addEventListener('click', async () => {
+        const val = els.outputText.value;
+        if (!val) return;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(val);
+          } else {
+            els.outputText.select();
+            document.execCommand('copy');
+          }
+          showMessage('Строка скопирована в буфер обмена.', 'info');
+        } catch (_) {
+          showMessage('Не удалось скопировать строку.', 'warn');
+        }
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+      window.addEventListener('beforeunload', stopAutoTimer);
+      resizeCanvas();
+      drawCanvas();
+      updateCycleIndicators();
+      updateTriggerBadges(performance.now());
+      refreshMicrophones();
+      startAutoTimer();
+    })();
+  </script>
+</body>
+</html>
