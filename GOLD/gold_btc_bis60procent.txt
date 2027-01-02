@@ -1,0 +1,580 @@
+//@version=6
+indicator(
+    title            = "40 Patterns Chain Tuned v6.5",
+    shorttitle       = "40Pat v6.5",
+    overlay          = true,
+    max_bars_back    = 500,
+    max_boxes_count  = 300,
+    max_lines_count  = 300,
+    max_labels_count = 150
+)
+
+// ============================================================================
+// 1. НАСТРОЙКИ ПОЛЬЗОВАТЕЛЯ
+// ============================================================================
+grp_sess    = "1. Фильтр времени"
+useSess     = input.bool(false, "Фильтровать по сессии", group=grp_sess)
+sessTime    = input.session("0900-1700", "Торговое окно (время биржи)", group=grp_sess)
+showSessBg  = input.bool(false, "Подсвечивать фон сессии", group=grp_sess)
+
+grp_risk    = "2. Цепочка сделок и фильтры WR"
+chainMode   = input.bool(true, "Строго 1 активная сделка", group=grp_risk)
+flipOnRev   = input.bool(false, "Разворачивать при встречном сигнале", group=grp_risk)
+cooldownBar = input.int(2, "Пауза после закрытия (баров)", minval=0, maxval=50, group=grp_risk)
+atrLen      = input.int(14, "Период ATR", minval=1, maxval=100, group=grp_risk)
+tpMult      = input.float(0.9, "Take Profit (x ATR safe)", step=0.1, minval=0.1, group=grp_risk)
+slMult      = input.float(1.1, "Stop Loss (x ATR safe)", step=0.1, minval=0.1, group=grp_risk)
+maxZonePct  = input.float(0.7, "Макс. размер зоны TP/SL (% от цены)", step=0.1, minval=0.1, maxval=10.0, group=grp_risk)
+maxBars     = input.int(12, "Макс. свечей до закрытия (Timeout)", minval=1, maxval=200, group=grp_risk)
+feeR        = input.float(0.05, "Штраф комиссии/спреда (R)", step=0.01, minval=0.0, group=grp_risk)
+useEmaTrend = input.bool(true, "Фильтр тренда (EMA 50/200)", group=grp_risk)
+useHtfTrend = input.bool(false, "Фильтр 1H тренда (request.security)", group=grp_risk)
+useVolFilt  = input.bool(true, "Фильтр волатильности (ATR > SMA)", group=grp_risk)
+useCleanBar = input.bool(true, "Отсекать свечи-выбросы и шум", group=grp_risk)
+
+grp_prune   = "2b. Отбор лучших паттернов"
+onlyTopPats = input.bool(true, "Оставлять только усиленные/топовые паттерны", group=grp_prune)
+pruneInChain= input.bool(true, "Авто-блок слабых паттернов в цепочке", group=grp_prune)
+pruneMinTrd = input.int(10, "Мин. сделок для авто-блока", minval=3, maxval=100, group=grp_prune)
+pruneMinWr  = input.float(52.0, "Мин. WR% для допуска в цепочку", minval=0.0, maxval=95.0, step=1.0, group=grp_prune)
+
+grp_vis     = "3. Отображение зон и свечей"
+showBodySig = input.bool(true, "Подсвечивать тело свечи сигнала", group=grp_vis)
+showBodyLbl = input.bool(true, "Метки #паттерн у тела свечи", group=grp_vis)
+bullBodyCol = input.color(color.new(color.lime, 25), "Тело свечи (Long)", group=grp_vis)
+bearBodyCol = input.color(color.new(color.red, 25), "Тело свечи (Short)", group=grp_vis)
+showZones   = input.bool(true, "Показывать зоны TP и SL", group=grp_vis)
+showPrices  = input.bool(false, "Подписывать цены внутри зон", group=grp_vis)
+showLines   = input.bool(true, "Показывать линии Entry / TP / SL", group=grp_vis)
+onlyClosed  = input.bool(false, "Скрывать текущую незакрытую сделку", group=grp_vis)
+zoneFilter  = input.int(0, "Показывать только паттерн № (0 = все)", minval=0, maxval=40, group=grp_vis)
+maxTrades   = input.int(12, "Макс. сделок на графике", minval=1, maxval=80, group=grp_vis)
+tpZoneCol   = input.color(color.new(color.teal, 80), "Зона Take Profit", group=grp_vis)
+slZoneCol   = input.color(color.new(color.maroon, 80), "Зона Stop Loss", group=grp_vis)
+enLineCol   = input.color(color.new(color.blue, 15), "Линия Entry", group=grp_vis)
+
+grp_tbl     = "4. Таблица статистики"
+showTbl     = input.bool(true, "Показывать таблицу", group=grp_tbl)
+tblPos      = input.string("Top Right", "Позиция таблицы", options=["Top Right", "Bottom Right", "Top Left", "Bottom Left"], group=grp_tbl)
+tblSize     = input.string("Tiny", "Размер текста", options=["Tiny", "Small", "Normal"], group=grp_tbl)
+sortMode    = input.string("Net R", "Сортировка", options=["Net R", "Winrate", "PF", "Exp R", "Index (1-40)"], group=grp_tbl)
+maxRows     = input.int(18, "Сколько строк показывать", minval=5, maxval=40, group=grp_tbl)
+minTrdShow  = input.int(3, "Мин. сделок в таблице", minval=0, maxval=100, group=grp_tbl)
+minWrShow   = input.float(0.0, "Мин. WR% в таблице (0 = выкл)", minval=0.0, maxval=100.0, step=1.0, group=grp_tbl)
+hideNegR    = input.bool(false, "Скрывать Net R < 0", group=grp_tbl)
+
+// ============================================================================
+// 2. БАЗОВЫЕ РАСЧЁТЫ, ЗАЩИТА ATR И ИНДИКАТОРЫ
+// ============================================================================
+inMidDay = not useSess or not na(time(timeframe.period, sessTime))
+bgcolor(showSessBg and inMidDay ? color.new(color.blue, 95) : na, title="Session BG")
+
+atr      = ta.atr(atrLen)
+atrSma   = ta.sma(atr, 50)
+atrCap   = nz(atrSma, atr) * 2.1
+atrSafe  = math.min(atr, math.max(atrCap, syminfo.mintick * 10))
+maxDist  = close * (maxZonePct / 100.0)
+
+body     = math.abs(close - open)
+rng      = math.max(high - low, syminfo.mintick)
+uWick    = high - math.max(open, close)
+lWick    = math.min(open, close) - low
+isBull   = close > open
+isBear   = close < open
+avgBody  = ta.sma(body, 14)
+
+ema20    = ta.ema(close, 20)
+ema50    = ta.ema(close, 50)
+ema200   = ta.ema(close, 200)
+rsi14    = ta.rsi(close, 14)
+volSma   = ta.sma(volume, 20)
+
+[bbMid, bbUp, bbLow]      = ta.bb(close, 20, 2.0)
+[macdLine, sigLine, hist] = ta.macd(close, 12, 26, 9)
+
+hi10     = ta.highest(high, 10)[1]
+lo10     = ta.lowest(low, 10)[1]
+hi20     = ta.highest(high, 20)[1]
+lo20     = ta.lowest(low, 20)[1]
+
+htfClose = request.security(syminfo.tickerid, "60", close, barmerge.gaps_off, barmerge.lookahead_off)
+htfEma   = request.security(syminfo.tickerid, "60", ta.ema(close, 50), barmerge.gaps_off, barmerge.lookahead_off)
+
+bullTrendOk = (not useEmaTrend or ema50 > ema200) and (not useHtfTrend or htfClose > htfEma)
+bearTrendOk = (not useEmaTrend or ema50 < ema200) and (not useHtfTrend or htfClose < htfEma)
+volOk       = not useVolFilt or atrSafe > atrSma * 0.85
+cleanBar    = not useCleanBar or (rng < atrSafe * 2.4 and body > atrSafe * 0.25)
+
+// ============================================================================
+// 3. СПИСОК 40 ПАТТЕРНОВ (ЛУЧШИЕ В ОСНОВЕ, СЛАБЫЕ ЗАМЕНЕНЫ/ВЫКЛЮЧЕНЫ)
+// ============================================================================
+var string[] patNames = array.new_string(40, "")
+if barstate.isfirst
+    array.set(patNames, 0,  "01. [OFF] Engulf Bull")
+    array.set(patNames, 1,  "02. Bear Engulf + EMA")
+    array.set(patNames, 2,  "03. [OFF] Hammer")
+    array.set(patNames, 3,  "04. [OFF] Shooting Star")
+    array.set(patNames, 4,  "05. [OFF] Bull Pin Bar")
+    array.set(patNames, 5,  "06. [OFF] Bear Pin Bar")
+    array.set(patNames, 6,  "07. [OFF] Morning Star")
+    array.set(patNames, 7,  "08. [OFF] Evening Star")
+    array.set(patNames, 8,  "09. [OFF] 3 White Sold.")
+    array.set(patNames, 9,  "10. [OFF] 3-Bar Pullback")
+    array.set(patNames, 10, "11. Bull Harami + RSI")
+    array.set(patNames, 11, "12. Bear Harami + RSI")
+    array.set(patNames, 12, "13. [OFF] Retest Hi20")
+    array.set(patNames, 13, "14. [OFF] Dark Cloud")
+    array.set(patNames, 14, "15. Squeeze Break Bull")
+    array.set(patNames, 15, "16. Squeeze Break Bear")
+    array.set(patNames, 16, "17. MACD Zero Reject")
+    array.set(patNames, 17, "18. MACD Zero Reclaim")
+    array.set(patNames, 18, "19. Inside Break Bull+")
+    array.set(patNames, 19, "20. Inside Break Bear+")
+    array.set(patNames, 20, "21. Outside Bar Bull+")
+    array.set(patNames, 21, "22. Retest Lo20 Bear")
+    array.set(patNames, 22, "23. Retest Hi20 Bull")
+    array.set(patNames, 23, "24. Doji Rev Bear+")
+    array.set(patNames, 24, "25. Fakey Bull+")
+    array.set(patNames, 25, "26. Fakey Bear+")
+    array.set(patNames, 26, "27. MACD Hist Turn L")
+    array.set(patNames, 27, "28. Sweep Hi Reclaim")
+    array.set(patNames, 28, "29. False Break Hi20")
+    array.set(patNames, 29, "30. BB Mid Reject S")
+    array.set(patNames, 30, "31. BB Mid Reclaim L")
+    array.set(patNames, 31, "32. EMA20 Pullback S")
+    array.set(patNames, 32, "33. EMA20 Pullback L")
+    array.set(patNames, 33, "34. BB Upper Reject")
+    array.set(patNames, 34, "35. RSI Trend Cont L")
+    array.set(patNames, 35, "36. RSI Trend Cont S")
+    array.set(patNames, 36, "37. MACD Bull Cross")
+    array.set(patNames, 37, "38. MACD Bear Cross")
+    array.set(patNames, 38, "39. Vol Spike Bull+")
+    array.set(patNames, 39, "40. Vol Spike Bear+")
+
+// ============================================================================
+// 4. ДЕТЕКТОР ПАТТЕРНОВ
+// ============================================================================
+int[] dirs = array.new_int(40, 0)
+
+if inMidDay and volOk and cleanBar and barstate.isconfirmed
+    // 01, 03-10, 13-14 отключены как слабые на 5m
+    bool p02 = isBear and isBull[1] and close <= open[1] and open >= close[1] and close < ema20 and rsi14 < 55
+    array.set(dirs, 1, p02 and bearTrendOk ? -1 : 0)
+
+    // 11-12: Harami с подтверждением по RSI
+    bool p11 = isBear[1] and isBull and high <= high[1] and low >= low[1] and body < body[1] and rsi14 > 45
+    bool p12 = isBull[1] and isBear and high <= high[1] and low >= low[1] and body < body[1] and rsi14 < 55
+    array.set(dirs, 10, p11 and bullTrendOk ? 1 : 0)
+    array.set(dirs, 11, not onlyTopPats ? 0 : (p12 and bearTrendOk ? -1 : 0))
+
+    // 15-16: Пробой сжатия ATR
+    bool p15 = atrSafe[1] < atrSma[1] * 0.95 and close > hi10 and isBull and body > avgBody
+    bool p16 = atrSafe[1] < atrSma[1] * 0.95 and close < lo10 and isBear and body > avgBody
+    array.set(dirs, 14, p15 and bullTrendOk ? 1 : 0)
+    array.set(dirs, 15, p16 and bearTrendOk ? -1 : 0)
+
+    // 17-18: MACD Zero Reject / Reclaim
+    bool p17 = macdLine[1] < 0 and macdLine > sigLine and hist > hist[1] and isBear
+    bool p18 = macdLine[1] > 0 and macdLine < sigLine and hist < hist[1] and isBull
+    array.set(dirs, 16, p17 and bearTrendOk ? -1 : 0)
+    array.set(dirs, 17, not onlyTopPats ? 0 : (p18 and bullTrendOk ? 1 : 0))
+
+    // 19-21: Inside / Outside с трендом
+    bool ib1 = high[1] < high[2] and low[1] > low[2]
+    array.set(dirs, 18, ib1 and close > high[1] and close > ema20 and bullTrendOk ? 1 : 0)
+    array.set(dirs, 19, ib1 and close < low[1] and close < ema20 and bearTrendOk ? -1 : 0)
+    bool ob  = high > high[1] and low < low[1]
+    array.set(dirs, 20, ob and isBull and close > ema20 and bullTrendOk ? 1 : 0)
+
+    // 22-23: Ретраст уровней 20
+    bool p22 = close[1] < lo20[1] and high >= lo20 and close < lo20 and isBear
+    bool p23 = close[1] > hi20[1] and low <= hi20 and close > hi20 and isBull
+    array.set(dirs, 21, p22 and bearTrendOk ? -1 : 0)
+    array.set(dirs, 22, p23 and bullTrendOk ? 1 : 0)
+
+    // 24-26: Doji Rev / Fakey
+    bool doji1 = body[1] <= rng[1] * 0.15
+    array.set(dirs, 23, doji1 and isBear and close < low[1] and close < ema20 and bearTrendOk ? -1 : 0)
+    bool ib2 = high[2] < high[3] and low[2] > low[3]
+    array.set(dirs, 24, ib2 and low[1] < low[2] and close > high[2] and bullTrendOk ? 1 : 0)
+    array.set(dirs, 25, ib2 and high[1] > high[2] and close < low[2] and bearTrendOk ? -1 : 0)
+
+    // 27-29: MACD turn & sweeps
+    bool p27 = hist[2] < hist[1] and hist > hist[1] and hist < 0 and isBull and close > ema20
+    array.set(dirs, 26, p27 and bullTrendOk ? 1 : 0)
+    bool p28 = high > hi10 and close < hi10 and isBear and uWick > body
+    array.set(dirs, 27, p28 and bearTrendOk ? -1 : 0)
+    array.set(dirs, 28, high > hi20 and close < hi20 and isBear and bearTrendOk ? -1 : 0)
+
+    // 30-33: BB & EMA20 pullbacks
+    bool p30 = high >= bbMid and close < bbMid and close[1] < bbMid[1] and isBear
+    bool p31 = close[1] < bbMid[1] and close > bbMid and isBull
+    array.set(dirs, 29, p30 and bearTrendOk ? -1 : 0)
+    array.set(dirs, 30, p31 and bullTrendOk ? 1 : 0)
+    array.set(dirs, 31, ema20 < ema50 and high >= ema20 and close < ema20 and isBear and bearTrendOk ? -1 : 0)
+    array.set(dirs, 32, ema20 > ema50 and low <= ema20 and close > ema20 and isBull and bullTrendOk ? 1 : 0)
+    array.set(dirs, 33, high[1] > bbUp[1] and close < bbUp and isBear and bearTrendOk ? -1 : 0)
+
+    // 35-36: RSI Trend Cont
+    bool p35 = close > ema50 and rsi14 > 52 and rsi14[1] <= 52 and isBull
+    bool p36 = close < ema50 and rsi14 < 48 and rsi14[1] >= 48 and isBear
+    array.set(dirs, 34, p35 and bullTrendOk ? 1 : 0)
+    array.set(dirs, 35, p36 and bearTrendOk ? -1 : 0)
+
+    // 37-38: MACD Cross (топы по таблице)
+    array.set(dirs, 36, ta.crossover(macdLine, sigLine) and macdLine < 0 and bullTrendOk ? 1 : 0)
+    array.set(dirs, 37, ta.crossunder(macdLine, sigLine) and macdLine > 0 and bearTrendOk ? -1 : 0)
+
+    // 39-40: Volume Spike с подтверждением EMA
+    bool vSpike = volume > volSma * 1.8
+    array.set(dirs, 38, vSpike and isBull and close > ema20 and bullTrendOk ? 1 : 0)
+    array.set(dirs, 39, vSpike and isBear and close < ema20 and bearTrendOk ? -1 : 0)
+
+// ============================================================================
+// 5. ЦЕПОЧКА СДЕЛОК И АВТО-ОЧИСТКА СТАРЫХ ОБЪЕКТОВ
+// ============================================================================
+var int[]   wins       = array.new_int(40, 0)
+var int[]   losses     = array.new_int(40, 0)
+var float[] netR       = array.new_float(40, 0.0)
+var float[] grossWinR  = array.new_float(40, 0.0)
+var float[] grossLossR = array.new_float(40, 0.0)
+var float[] eqCur      = array.new_float(40, 0.0)
+var float[] eqPeak     = array.new_float(40, 0.0)
+var float[] maxDdR     = array.new_float(40, 0.0)
+
+var bool  chainActive  = false
+var int   chainPatIdx  = -1
+var int   chainDir     = 0
+var float chainTP      = 0.0
+var float chainSL      = 0.0
+var float chainEn      = 0.0
+var int   chainBar     = 0
+var int   lastExitBar  = -999999
+
+var box   curTpBox     = na
+var box   curSlBox     = na
+var line  curEnLine    = na
+var line  curTpLine    = na
+var line  curSlLine    = na
+
+var box[]   histBoxes  = array.new<box>()
+var line[]  histLines  = array.new<line>()
+var box[]   histBodies = array.new<box>()
+var label[] histLabels = array.new<label>()
+
+float rrRatio = slMult > 0 ? (tpMult / slMult) : 1.0
+
+f_trim_history() =>
+    while array.size(histBoxes) > maxTrades * 2
+        box b = array.shift(histBoxes)
+        if not na(b)
+            box.delete(b)
+    while array.size(histLines) > maxTrades * 3
+        line l = array.shift(histLines)
+        if not na(l)
+            line.delete(l)
+    while array.size(histBodies) > maxTrades
+        box bd = array.shift(histBodies)
+        if not na(bd)
+            box.delete(bd)
+    while array.size(histLabels) > maxTrades
+        label lb = array.shift(histLabels)
+        if not na(lb)
+            label.delete(lb)
+
+f_fmt_price(float p) =>
+    str.tostring(p, format.mintick)
+
+f_pat_allowed(int idx) =>
+    if not pruneInChain or idx < 0
+        true
+    else
+        int w   = array.get(wins, idx)
+        int l   = array.get(losses, idx)
+        int tot = w + l
+        if tot < pruneMinTrd
+            true
+        else
+            float wr = w * 100.0 / tot
+            wr >= pruneMinWr
+
+if chainActive
+    int rightBar = math.max(bar_index, chainBar + 1)
+    if not na(curTpBox)
+        box.set_right(curTpBox, rightBar)
+    if not na(curSlBox)
+        box.set_right(curSlBox, rightBar)
+    if not na(curEnLine)
+        line.set_x2(curEnLine, rightBar)
+    if not na(curTpLine)
+        line.set_x2(curTpLine, rightBar)
+    if not na(curSlLine)
+        line.set_x2(curSlLine, rightBar)
+
+    string exitReason = ""
+    if chainDir == 1
+        if low <= chainSL
+            exitReason := "SL"
+        else if high >= chainTP
+            exitReason := "TP"
+    else if chainDir == -1
+        if high >= chainSL
+            exitReason := "SL"
+        else if low <= chainTP
+            exitReason := "TP"
+
+    if exitReason == "" and (bar_index - chainBar) >= maxBars
+        exitReason := "TIME"
+
+    if exitReason != ""
+        int idx        = chainPatIdx
+        float riskDist = math.max(math.abs(chainEn - chainSL), syminfo.mintick)
+        float rawR     = exitReason == "TP" ? rrRatio : exitReason == "SL" ? -1.0 : ((chainDir == 1 ? (close - chainEn) : (chainEn - close)) / riskDist)
+        float tradeR   = rawR - feeR
+        bool  isWin    = tradeR >= 0.0
+
+        if idx >= 0
+            if isWin
+                array.set(wins, idx, array.get(wins, idx) + 1)
+                array.set(grossWinR, idx, array.get(grossWinR, idx) + tradeR)
+            else
+                array.set(losses, idx, array.get(losses, idx) + 1)
+                array.set(grossLossR, idx, array.get(grossLossR, idx) + math.abs(tradeR))
+
+            float newNet = array.get(netR, idx) + tradeR
+            array.set(netR, idx, newNet)
+
+            float curEq  = array.get(eqCur, idx) + tradeR
+            float peakEq = math.max(array.get(eqPeak, idx), curEq)
+            float dd     = peakEq - curEq
+            array.set(eqCur, idx, curEq)
+            array.set(eqPeak, idx, peakEq)
+            array.set(maxDdR, idx, math.max(array.get(maxDdR, idx), dd))
+
+        if showPrices and not na(curTpBox)
+            box.set_text(curTpBox, (exitReason == "TP" ? "TP " : "") + f_fmt_price(chainTP))
+            box.set_text_color(curTpBox, color.white)
+            box.set_text_size(curTpBox, size.tiny)
+        if showPrices and not na(curSlBox)
+            box.set_text(curSlBox, (exitReason == "SL" ? "SL " : "") + f_fmt_price(chainSL))
+            box.set_text_color(curSlBox, color.white)
+            box.set_text_size(curSlBox, size.tiny)
+
+        chainActive := false
+        chainPatIdx := -1
+        chainDir    := 0
+        curTpBox    := na
+        curSlBox    := na
+        curEnLine   := na
+        curTpLine   := na
+        curSlLine   := na
+        lastExitBar := bar_index
+        f_trim_history()
+
+int firstIdx = -1
+int firstDir = 0
+for i = 0 to 39
+    int s = array.get(dirs, i)
+    if s != 0 and f_pat_allowed(i)
+        firstIdx := i
+        firstDir := s
+        break
+
+bool cooldownOk = (bar_index - lastExitBar) >= cooldownBar
+bool canOpen    = false
+
+if firstIdx != -1 and cooldownOk
+    if not chainActive
+        canOpen := true
+    else if not chainMode
+        canOpen := true
+    else if flipOnRev and firstDir != chainDir
+        int idx        = chainPatIdx
+        float riskDist = math.max(math.abs(chainEn - chainSL), syminfo.mintick)
+        float rawR     = (chainDir == 1 ? (close - chainEn) : (chainEn - close)) / riskDist
+        float tradeR   = rawR - feeR
+        bool  isWin    = tradeR >= 0.0
+
+        if idx >= 0
+            if isWin
+                array.set(wins, idx, array.get(wins, idx) + 1)
+                array.set(grossWinR, idx, array.get(grossWinR, idx) + tradeR)
+            else
+                array.set(losses, idx, array.get(losses, idx) + 1)
+                array.set(grossLossR, idx, array.get(grossLossR, idx) + math.abs(tradeR))
+
+            float newNet = array.get(netR, idx) + tradeR
+            array.set(netR, idx, newNet)
+
+            float curEq  = array.get(eqCur, idx) + tradeR
+            float peakEq = math.max(array.get(eqPeak, idx), curEq)
+            float dd     = peakEq - curEq
+            array.set(eqCur, idx, curEq)
+            array.set(eqPeak, idx, peakEq)
+            array.set(maxDdR, idx, math.max(array.get(maxDdR, idx), dd))
+
+        chainActive := false
+        chainPatIdx := -1
+        chainDir    := 0
+        curTpBox    := na
+        curSlBox    := na
+        curEnLine   := na
+        curTpLine   := na
+        curSlLine   := na
+        lastExitBar := bar_index
+        f_trim_history()
+        canOpen     := true
+
+if canOpen
+    float rawTpDist = math.min(atrSafe * tpMult, maxDist)
+    float rawSlDist = math.min(atrSafe * slMult, maxDist)
+
+    float enPrice = close
+    float tpPrice = firstDir == 1 ? enPrice + rawTpDist : enPrice - rawTpDist
+    float slPrice = firstDir == 1 ? enPrice - rawSlDist : enPrice + rawSlDist
+
+    chainActive := true
+    chainPatIdx := firstIdx
+    chainDir    := firstDir
+    chainEn     := enPrice
+    chainTP     := tpPrice
+    chainSL     := slPrice
+    chainBar    := bar_index
+
+    bool passPatFilter = zoneFilter == 0 or zoneFilter == (firstIdx + 1)
+
+    if passPatFilter
+        float bodyTop = math.max(open, close) + syminfo.mintick
+        float bodyBot = math.min(open, close) - syminfo.mintick
+        color bCol    = firstDir == 1 ? bullBodyCol : bearBodyCol
+
+        if showBodySig
+            box bd = box.new(bar_index, bodyTop, bar_index, bodyBot, xloc=xloc.bar_index, bgcolor=bCol, border_color=bCol, border_width=2)
+            array.push(histBodies, bd)
+
+        if showBodyLbl
+            label lb = label.new(
+                x         = bar_index,
+                y         = firstDir == 1 ? bodyBot : bodyTop,
+                text      = "#" + str.tostring(firstIdx + 1) + (firstDir == 1 ? "L" : "S"),
+                xloc      = xloc.bar_index,
+                style     = firstDir == 1 ? label.style_label_up : label.style_label_down,
+                color     = firstDir == 1 ? color.new(color.teal, 15) : color.new(color.maroon, 15),
+                textcolor = color.white,
+                size      = size.tiny
+            )
+            array.push(histLabels, lb)
+
+    if showZones and not onlyClosed and passPatFilter
+        box bTp = box.new(bar_index, math.max(enPrice, tpPrice), bar_index + 1, math.min(enPrice, tpPrice), xloc=xloc.bar_index, bgcolor=tpZoneCol, border_color=color.new(color.teal, 20), border_width=1, text=showPrices ? f_fmt_price(tpPrice) : "", text_color=color.white, text_size=size.tiny)
+        box bSl = box.new(bar_index, math.max(enPrice, slPrice), bar_index + 1, math.min(enPrice, slPrice), xloc=xloc.bar_index, bgcolor=slZoneCol, border_color=color.new(color.maroon, 20), border_width=1, text=showPrices ? f_fmt_price(slPrice) : "", text_color=color.white, text_size=size.tiny)
+
+        curTpBox := bTp
+        curSlBox := bSl
+        array.push(histBoxes, bTp)
+        array.push(histBoxes, bSl)
+
+        if showLines
+            line lE = line.new(bar_index, enPrice, bar_index + 1, enPrice, xloc=xloc.bar_index, color=enLineCol, width=1, style=line.style_dotted)
+            line lT = line.new(bar_index, tpPrice, bar_index + 1, tpPrice, xloc=xloc.bar_index, color=color.new(color.teal, 10), width=1, style=line.style_solid)
+            line lS = line.new(bar_index, slPrice, bar_index + 1, slPrice, xloc=xloc.bar_index, color=color.new(color.maroon, 10), width=1, style=line.style_solid)
+            curEnLine := lE
+            curTpLine := lT
+            curSlLine := lS
+            array.push(histLines, lE)
+            array.push(histLines, lT)
+            array.push(histLines, lS)
+
+    f_trim_history()
+
+// ============================================================================
+// 6. ТАБЛИЦА СТАТИСТИКИ
+// ============================================================================
+f_pos(string p) =>
+    switch p
+        "Top Right"    => position.top_right
+        "Bottom Right" => position.bottom_right
+        "Top Left"     => position.top_left
+        => position.bottom_left
+
+f_size(string s) =>
+    switch s
+        "Tiny"   => size.tiny
+        "Small"  => size.small
+        => size.normal
+
+var table tbl = table.new(f_pos(tblPos), 8, 41, border_width=1, frame_color=color.gray, border_color=color.new(color.gray, 60))
+
+if barstate.islast and showTbl
+    int[]   order    = array.new_int(40, 0)
+    float[] sortKeys = array.new_float(40, 0.0)
+
+    for i = 0 to 39
+        array.set(order, i, i)
+        int w     = array.get(wins, i)
+        int l     = array.get(losses, i)
+        int tot   = w + l
+        float wr  = tot > 0 ? (w * 100.0 / tot) : -1.0
+        float nr  = array.get(netR, i)
+        float gw  = array.get(grossWinR, i)
+        float gl  = array.get(grossLossR, i)
+        float pf  = gl > 0 ? (gw / gl) : (gw > 0 ? 9.99 : 0.0)
+        float exp = tot > 0 ? (nr / tot) : -999.0
+
+        bool okSample = tot >= minTrdShow and (minWrShow <= 0.0 or wr >= minWrShow) and (not hideNegR or nr >= 0.0)
+        if sortMode == "Net R"
+            array.set(sortKeys, i, okSample ? nr : -99999.0)
+        else if sortMode == "PF"
+            array.set(sortKeys, i, okSample ? pf : -999.0)
+        else if sortMode == "Winrate"
+            array.set(sortKeys, i, okSample ? wr : -999.0)
+        else if sortMode == "Exp R"
+            array.set(sortKeys, i, okSample ? exp : -999.0)
+        else
+            array.set(sortKeys, i, float(40 - i))
+
+    for i = 0 to 38
+        for j = 0 to 38 - i
+            if array.get(sortKeys, j) < array.get(sortKeys, j + 1)
+                float tk = array.get(sortKeys, j)
+                array.set(sortKeys, j, array.get(sortKeys, j + 1))
+                array.set(sortKeys, j + 1, tk)
+                int ti = array.get(order, j)
+                array.set(order, j, array.get(order, j + 1))
+                array.set(order, j + 1, ti)
+
+    sz = f_size(tblSize)
+    table.cell(tbl, 0, 0, "Паттерн", bgcolor=color.new(color.blue, 20), text_color=color.white, text_size=sz)
+    table.cell(tbl, 1, 0, "Сделок",  bgcolor=color.new(color.blue, 20), text_color=color.white, text_size=sz)
+    table.cell(tbl, 2, 0, "W/L",     bgcolor=color.new(color.blue, 20), text_color=color.white, text_size=sz)
+    table.cell(tbl, 3, 0, "WR%",     bgcolor=color.new(color.blue, 20), text_color=color.white, text_size=sz)
+    table.cell(tbl, 4, 0, "Net R",   bgcolor=color.new(color.blue, 20), text_color=color.white, text_size=sz)
+    table.cell(tbl, 5, 0, "Exp R",   bgcolor=color.new(color.blue, 20), text_color=color.white, text_size=sz)
+    table.cell(tbl, 6, 0, "PF",      bgcolor=color.new(color.blue, 20), text_color=color.white, text_size=sz)
+    table.cell(tbl, 7, 0, "MaxDD",   bgcolor=color.new(color.blue, 20), text_color=color.white, text_size=sz)
+
+    for r = 0 to maxRows - 1
+        int idx    = array.get(order, r)
+        string nm  = array.get(patNames, idx)
+        int w      = array.get(wins, idx)
+        int l      = array.get(losses, idx)
+        int tot    = w + l
+        float wr   = tot > 0 ? (w * 100.0 / tot) : 0.0
+        float nr   = array.get(netR, idx)
+        float exp  = tot > 0 ? (nr / tot) : 0.0
+        float gw   = array.get(grossWinR, idx)
+        float gl   = array.get(grossLossR, idx)
+        float pf   = gl > 0 ? (gw / gl) : (gw > 0 ? 9.99 : 0.0)
+        float dd   = array.get(maxDdR, idx)
+
+        color wrCol = tot == 0 ? color.gray : wr >= 55 ? color.new(color.green, 25) : wr >= 45 ? color.new(color.orange, 35) : color.new(color.red, 35)
+        color nrCol = tot == 0 ? color.gray : nr > 0   ? color.new(color.green, 40) : color.new(color.red, 40)
+
+        table.cell(tbl, 0, r + 1, nm, bgcolor=color.new(color.black, 20), text_color=color.white, text_size=sz, text_halign=text.align_left)
+        table.cell(tbl, 1, r + 1, str.tostring(tot), bgcolor=color.new(color.black, 20), text_color=color.silver, text_size=sz)
+        table.cell(tbl, 2, r + 1, str.tostring(w) + "/" + str.tostring(l), bgcolor=color.new(color.black, 20), text_color=color.silver, text_size=sz)
+        table.cell(tbl, 3, r + 1, tot > 0 ? str.tostring(wr, "#.1") + "%" : "—", bgcolor=wrCol, text_color=color.white, text_size=sz)
+        table.cell(tbl, 4, r + 1, tot > 0 ? (nr > 0 ? "+" : "") + str.tostring(nr, "#.1") + "R" : "—", bgcolor=nrCol, text_color=color.white, text_size=sz)
+        table.cell(tbl, 5, r + 1, tot > 0 ? (exp > 0 ? "+" : "") + str.tostring(exp, "#.2") : "—", bgcolor=color.new(color.black, 20), text_color=color.silver, text_size=sz)
+        table.cell(tbl, 6, r + 1, tot > 0 ? str.tostring(pf, "#.2") : "—", bgcolor=color.new(color.black, 20), text_color=color.silver, text_size=sz)
+        table.cell(tbl, 7, r + 1, tot > 0 ? "-" + str.tostring(dd, "#.1") + "R" : "—", bgcolor=color.new(color.black, 20), text_color=color.silver, text_size=sz)
